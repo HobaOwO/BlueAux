@@ -18,7 +18,7 @@ set ICON=
 if exist src\app.ico set ICON=/win32icon:src\app.ico
 
 if not exist bin mkdir bin
-"%FW%\csc.exe" /nologo /codepage:65001 /target:winexe /optimize+ /nowarn:1607 /out:bin\BlueAux.exe /win32manifest:src\app.manifest %ICON% %REFS% %RES% src\*.cs
+"%FW%\csc.exe" /nologo /codepage:65001 /target:winexe /optimize+ /nowarn:1607 %* /out:bin\BlueAux.exe /win32manifest:src\app.manifest %ICON% %REFS% %RES% src\*.cs
 if errorlevel 1 (
   echo.
   echo Build failed.
@@ -28,7 +28,7 @@ if errorlevel 1 (
 if not exist src\app.ico (
   rem First build: draw the icon, then build again so the .exe carries it.
   start "" /wait bin\BlueAux.exe --make-icon src\app.ico
-  if exist src\app.ico call "%~f0" & exit /b
+  if exist src\app.ico call "%~f0" %* & exit /b
 )
 
 echo Built bin\BlueAux.exe

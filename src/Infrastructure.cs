@@ -27,10 +27,14 @@ namespace BlueAux
         public const string Version = "1.6.3";
         // Built from source and run from its bin folder (next to build.cmd): a test copy, which mustn't update
         // itself or take over the start-up entry and Start menu shortcut from the copy the user installed.
+        // "build.cmd /define:TESTBUILD" makes one that stays a test copy wherever it runs (sent to a tester).
         public static bool IsTestBuild
         {
             get
             {
+#if TESTBUILD
+                return true;
+#endif
                 try { return System.IO.File.Exists(System.IO.Path.Combine(System.IO.Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location), @"..\build.cmd")); }
                 catch { return false; }
             }
