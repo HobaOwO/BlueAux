@@ -751,6 +751,7 @@ namespace BlueAux
                 });
                 device.ConnectionStatusChanged += (d, o) => engine.Post(() => OnLinkChanged(d.ConnectionStatus));
                 RaiseNames();
+                if (IsPlaceholder(bluetoothName)) FixPlaceholderName(raw);
                 Raise("Glyph");
                 UpdateState();
                 Log.Info("Found {0}", DisplayName);
@@ -785,6 +786,30 @@ namespace BlueAux
             Log.Info("{0} is nearby", DisplayName);
             failures = 0;
             nextAttempt = DateTime.UtcNow;
+        }
+
+        // Just after Windows or its Bluetooth starts, Windows can name a device "Bluetooth xx:xx:..." and
+        // never send NameChanged once it knows better. A fresh lookup a little later has the real name.
+        static bool IsPlaceholder(string name)
+        {
+            return name != null && name.StartsWith("Bluetooth ", StringComparison.Ordinal) && name.IndexOf(':') > 0;
+        }
+
+        async void FixPlaceholderName(ulong raw)
+        {
+            for (int i = 0; i < 20 && !shutDown && IsPlaceholder(bluetoothName); i++)
+            {
+                await Task.Delay(15000);
+                try
+                {
+                    var fresh = await BluetoothDevice.FromBluetoothAddressAsync(raw);
+                    if (fresh == null || shutDown || IsPlaceholder(fresh.Name) || string.IsNullOrWhiteSpace(fresh.Name)) continue;
+                    Log.Info("{0} is called {1}", bluetoothName, fresh.Name);
+                    bluetoothName = fresh.Name;
+                    RaiseNames();
+                }
+                catch { }
+            }
         }
 
         void RaiseNames()
