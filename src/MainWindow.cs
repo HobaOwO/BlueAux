@@ -50,7 +50,8 @@ namespace BlueAux
             SizeToContent = SizeToContent.Height;
             MaxHeight = Math.Min(640, SystemParameters.WorkArea.Height - 40);
             MinWidth = 320;
-            MinHeight = 200;
+            // Low enough for the song card alone, which fills the window in song mode.
+            MinHeight = 120;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
             // Segoe UI Variable's text optical size on Windows 11, Segoe UI before that.
             FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");

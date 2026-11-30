@@ -201,17 +201,7 @@
       <TranslateTransform/>
     </Grid.RenderTransform>
     <ScrollViewer x:Name="MainScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-      <StackPanel>
-        <StackPanel.Style>
-          <Style TargetType="StackPanel">
-            <Setter Property="Margin" Value="16,8,16,16"/>
-            <Style.Triggers>
-              <DataTrigger Binding="{Binding ShowMediaControls}" Value="True">
-                <Setter Property="Margin" Value="16,8,16,0"/>
-              </DataTrigger>
-            </Style.Triggers>
-          </Style>
-        </StackPanel.Style>
+      <StackPanel Margin="16,8,16,0">
 
         <!-- Now playing: the song (or the phone), how it's doing, and what you can do about it -->
         <ContentControl Margin="-16,-8,-16,0">
@@ -599,6 +589,56 @@
             </Grid>
           </StackPanel>
         </ContentControl>
+
+        <!-- Room under the last card, only when there is a card under the now-playing one: otherwise the
+             now-playing card reaches the window's bottom edge. Mirrors each card's own visibility. -->
+        <Border Height="16">
+          <Border.Style>
+            <Style TargetType="Border">
+              <Setter Property="Visibility" Value="Collapsed"/>
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding ShowPcSilenced}" Value="True">
+                  <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding ShowMediaControls}" Value="False"/>
+                    <Condition Binding="{Binding ShowSongSetup}" Value="True"/>
+                  </MultiDataTrigger.Conditions>
+                  <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding ShowMediaControls}" Value="False"/>
+                    <Condition Binding="{Binding ShowStartupPrompt}" Value="True"/>
+                  </MultiDataTrigger.Conditions>
+                  <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding ShowMediaControls}" Value="False"/>
+                    <Condition Binding="{Binding ShowDeviceList}" Value="True"/>
+                  </MultiDataTrigger.Conditions>
+                  <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding ShowMediaControls}" Value="False"/>
+                    <Condition Binding="{Binding CoPlay}" Value="True"/>
+                  </MultiDataTrigger.Conditions>
+                  <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding CoPlay}" Value="True"/>
+                    <Condition Binding="{Binding IsCoPlayOn}" Value="True"/>
+                  </MultiDataTrigger.Conditions>
+                  <Setter Property="Visibility" Value="Visible"/>
+                </MultiDataTrigger>
+              </Style.Triggers>
+            </Style>
+          </Border.Style>
+        </Border>
       </StackPanel>
     </ScrollViewer>
   </Grid>

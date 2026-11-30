@@ -162,7 +162,7 @@
                 <BlurEffect Radius="14"/>
               </Border.Effect>
             </Border>
-            <Border Background="{DynamicResource CardFill}" BorderBrush="{DynamicResource CardStroke}" BorderThickness="0,0,0,1"
+            <Border Background="{DynamicResource CardFill}"
                     CornerRadius="{StaticResource HeroCorner}" Padding="{TemplateBinding Padding}" ClipToBounds="True">
               <ContentPresenter/>
             </Border>
