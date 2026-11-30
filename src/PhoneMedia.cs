@@ -29,7 +29,8 @@ namespace BlueAux
         internal static readonly Guid EntityUpdateId = new Guid("2F7CABCE-808D-411F-9A0C-BB92BA96C102");
         const string ContainerProperty = "System.Devices.Aep.ContainerId";
         internal const string AddressProperty = "System.Devices.Aep.DeviceAddress";
-        public const byte PlayCommand = 0;
+        // AMS remote command IDs.
+        public const byte PlayCommand = 0, ToggleCommand = 2, NextCommand = 3, PreviousCommand = 4;
         // Right after BlueAux was closed abruptly, Windows can refuse access for about half a minute.
         static readonly int[] RetrySeconds = { 10, 10, 15, 30, 60, 120, 300 };
         static readonly TimeSpan Linger = TimeSpan.FromSeconds(20);
@@ -104,6 +105,12 @@ namespace BlueAux
         public string ArtistOf(DeviceSession phone)
         {
             return TitleOf(phone) != null && !string.IsNullOrEmpty(shownArtist) ? shownArtist : null;
+        }
+
+        // Whether Send can reach this phone now.
+        public bool CanControl(DeviceSession phone)
+        {
+            return ready && phone != null && phone == session && remote != null;
         }
 
         // Presses a button on the phone (PlayCommand, ...). False when it can't.

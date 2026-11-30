@@ -40,6 +40,10 @@ namespace BlueAux
         readonly AlbumArt art;
         bool heroSong;
         AlbumArt.Art heroArt;
+        // The phone the play/pause, next and previous buttons act on (null: no buttons).
+        DeviceSession mediaPhone;
+        bool canControlMedia;
+        bool mediaPlaying;
 
         public MainViewModel(ReceiverEngine engine, AppSettings settings, CoPlaySession coPlay, Updater updater)
         {
@@ -112,6 +116,9 @@ namespace BlueAux
             CoPlayAdjustLessCommand = new RelayCommand(() => SetCoPlayAdjust(coPlay.AdjustMs - 10));
             CoPlayAdjustMoreCommand = new RelayCommand(() => SetCoPlayAdjust(coPlay.AdjustMs + 10));
             coPlay.Changed += RefreshCoPlay;
+            PreviousCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.PreviousCommand));
+            PlayPauseCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.ToggleCommand));
+            NextCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.NextCommand));
 
             engine.Changed += Refresh;
             engine.Ticked += Refresh;
@@ -230,6 +237,14 @@ namespace BlueAux
         public string HeroGlyph { get { return heroGlyph; } }
         // A song is showing (the title is a song, not a phone), so the card shows art and a record.
         public bool HeroSong { get { return heroSong; } }
+        public ICommand PreviousCommand { get; private set; }
+        public ICommand PlayPauseCommand { get; private set; }
+        public ICommand NextCommand { get; private set; }
+        // Only for phones that tell us what they play (an iPhone with its LE pairing).
+        public bool ShowMediaControls { get { return mediaPhone != null; } }
+        public bool CanControlMedia { get { return canControlMedia; } }
+        public string PlayPauseGlyph { get { return mediaPlaying ? "" : ""; } }
+        public string PlayPauseText { get { return mediaPlaying ? "Pause" : "Play"; } }
         public ImageSource HeroArt { get { return heroArt == null ? null : heroArt.Image; } }
         public ImageSource HeroAmbient { get { return heroArt == null ? null : heroArt.Ambient; } }
         public string HeroActionText { get { return heroAction; } }
@@ -572,6 +587,14 @@ namespace BlueAux
                 Raise("ShowPrimaryAction");
                 Raise("ShowSecondaryAction");
             }
+            var controlled = streaming.FirstOrDefault(s => engine.Media.LeAddressOf(s) != 0);
+            if (controlled != mediaPhone)
+            {
+                mediaPhone = controlled;
+                Raise("ShowMediaControls");
+            }
+            Set(ref canControlMedia, engine.Media.CanControl(mediaPhone), "CanControlMedia");
+            if (Set(ref mediaPlaying, engine.Media.PlaybackOf(mediaPhone) == PhonePlayback.Playing, "PlayPauseGlyph")) Raise("PlayPauseText");
             RefreshSongSetup(streaming);
             Set(ref showDeviceList, visible.Count > 1, "ShowDeviceList");
             Raise("ShowPcSilenced");

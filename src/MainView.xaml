@@ -283,6 +283,19 @@
                 <TextBlock Style="{StaticResource HeroTitle}" Text="{Binding HeroTitle}" ToolTip="{Binding HeroTitle}"/>
                 <TextBlock Style="{StaticResource BodySecondary}" Text="{Binding HeroSubtitle}" ToolTip="{Binding HeroSubtitle}"/>
                 <TextBlock Style="{StaticResource Caption}" Text="{Binding HeroDevice}" Foreground="{DynamicResource TextTertiary}" Margin="0,2,0,0"/>
+                <!-- Buttons on the phone, over its Bluetooth LE link -->
+                <StackPanel Orientation="Horizontal" Margin="-8,4,0,0" IsEnabled="{Binding CanControlMedia}"
+                            Visibility="{Binding ShowMediaControls, Converter={StaticResource BoolToVis}}">
+                  <Button Style="{StaticResource IconButton}" Command="{Binding PreviousCommand}" ToolTip="Previous" AutomationProperties.Name="Previous">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE892;" FontSize="14"/>
+                  </Button>
+                  <Button Style="{StaticResource IconButton}" Command="{Binding PlayPauseCommand}" ToolTip="{Binding PlayPauseText}" AutomationProperties.Name="{Binding PlayPauseText}">
+                    <TextBlock Style="{StaticResource Icon}" Text="{Binding PlayPauseGlyph}" FontSize="14"/>
+                  </Button>
+                  <Button Style="{StaticResource IconButton}" Command="{Binding NextCommand}" ToolTip="Next" AutomationProperties.Name="Next">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE893;" FontSize="14"/>
+                  </Button>
+                </StackPanel>
               </StackPanel>
             </Grid>
 
