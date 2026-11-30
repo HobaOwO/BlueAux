@@ -213,7 +213,6 @@ namespace BlueAux
             artScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.85, 1, TimeSpan.FromSeconds(0.3)) { EasingFunction = ease });
         }
 
-        // A new song while playing: the title and artist rise into place.
         // The position comes once a second in whole seconds. A second further on is the song playing, so the
         // bar glides there over that second and moves steadily; a jump (new song, skip) eases there quickly.
         void ProgressChanged()
@@ -226,6 +225,7 @@ namespace BlueAux
             progress.BeginAnimation(ProgressBar.ValueProperty, animation);
         }
 
+        // A new song while playing: the title and artist rise into place.
         void TitleChanged()
         {
             string title = viewModel.HeroTitle;
