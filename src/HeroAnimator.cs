@@ -26,6 +26,7 @@ namespace BlueAux
         readonly TextBlock glyph;
         readonly FrameworkElement bars, heroText, slot, circleGroup, artGroup, disc, art, ambient;
         readonly Rectangle[] barShapes = new Rectangle[5];
+        readonly ProgressBar progress;
         bool active;
         string appliedState;
         bool appliedArt;
@@ -50,6 +51,7 @@ namespace BlueAux
             art = (FrameworkElement)root.FindName("Art");
             ambient = (FrameworkElement)root.FindName("Ambient");
             for (int i = 0; i < barShapes.Length; i++) barShapes[i] = (Rectangle)root.FindName("Bar" + i);
+            progress = (ProgressBar)root.FindName("SongProgress");
             shownTitle = viewModel.HeroTitle;
             shownArt = viewModel.HeroArt;
             handler = (s, e) =>
@@ -57,6 +59,7 @@ namespace BlueAux
                 if (e.PropertyName == "HeroState" || e.PropertyName == "HeroSong") Apply();
                 else if (e.PropertyName == "HeroTitle") TitleChanged();
                 else if (e.PropertyName == "HeroArt") ArtChanged();
+                else if (e.PropertyName == "SongElapsed") ProgressChanged();
             };
             viewModel.PropertyChanged += handler;
             Apply();
@@ -211,6 +214,18 @@ namespace BlueAux
         }
 
         // A new song while playing: the title and artist rise into place.
+        // The position comes once a second in whole seconds. A second further on is the song playing, so the
+        // bar glides there over that second and moves steadily; a jump (new song, skip) eases there quickly.
+        void ProgressChanged()
+        {
+            if (progress == null) return;
+            double from = progress.Value, to = viewModel.SongElapsed;
+            bool playing = to > from && to - from <= 1.5;
+            var animation = new DoubleAnimation(to, new Duration(Motion.Time(playing ? 1.0 : 0.25)));
+            if (!playing) animation.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+            progress.BeginAnimation(ProgressBar.ValueProperty, animation);
+        }
+
         void TitleChanged()
         {
             string title = viewModel.HeroTitle;

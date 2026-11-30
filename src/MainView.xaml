@@ -284,7 +284,43 @@
                 <TextBlock Style="{StaticResource BodySecondary}" Text="{Binding HeroSubtitle}" ToolTip="{Binding HeroSubtitle}"/>
                 <TextBlock Style="{StaticResource Caption}" Text="{Binding HeroDevice}" Foreground="{DynamicResource TextTertiary}" Margin="0,2,0,0"/>
                 <!-- Buttons on the phone, over its Bluetooth LE link -->
-                <StackPanel Margin="0,4,0,0" Visibility="{Binding ShowMediaControls, Converter={StaticResource BoolToVis}}">
+                <!-- Fades and rises in with a song; fades out before it collapses (100% = the end of the fade). -->
+                <StackPanel Margin="0,4,0,0">
+                  <StackPanel.RenderTransform>
+                    <TranslateTransform/>
+                  </StackPanel.RenderTransform>
+                  <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                      <Setter Property="Opacity" Value="0"/>
+                      <Style.Triggers>
+                        <DataTrigger Binding="{Binding ShowMediaControls}" Value="True">
+                          <DataTrigger.EnterActions>
+                            <BeginStoryboard>
+                              <Storyboard>
+                                <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility" Duration="0">
+                                  <DiscreteObjectKeyFrame KeyTime="0" Value="{x:Static Visibility.Visible}"/>
+                                </ObjectAnimationUsingKeyFrames>
+                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="{x:Static b:Motion.Slow}"/>
+                                <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(TranslateTransform.Y)"
+                                                 From="6" To="0" Duration="{x:Static b:Motion.Slow}" EasingFunction="{StaticResource EaseOut}"/>
+                              </Storyboard>
+                            </BeginStoryboard>
+                          </DataTrigger.EnterActions>
+                          <DataTrigger.ExitActions>
+                            <BeginStoryboard>
+                              <Storyboard>
+                                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="{x:Static b:Motion.Normal}"/>
+                                <ObjectAnimationUsingKeyFrames Storyboard.TargetProperty="Visibility" Duration="{x:Static b:Motion.Normal}">
+                                  <DiscreteObjectKeyFrame KeyTime="100%" Value="{x:Static Visibility.Collapsed}"/>
+                                </ObjectAnimationUsingKeyFrames>
+                              </Storyboard>
+                            </BeginStoryboard>
+                          </DataTrigger.ExitActions>
+                        </DataTrigger>
+                      </Style.Triggers>
+                    </Style>
+                  </StackPanel.Style>
                 <!-- Where the song is: the phone can't jump to a point, so this only shows it -->
                 <Grid Visibility="{Binding ShowSongProgress, Converter={StaticResource BoolToVis}}" Margin="0,2,0,2">
                   <Grid.ColumnDefinitions>
@@ -293,7 +329,8 @@
                     <ColumnDefinition Width="Auto"/>
                   </Grid.ColumnDefinitions>
                   <TextBlock Style="{StaticResource Caption}" Text="{Binding SongElapsedText}" Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center"/>
-                  <ProgressBar Grid.Column="1" Height="3" Margin="8,0" Minimum="0" Maximum="{Binding SongDuration}" Value="{Binding SongElapsed, Mode=OneWay}"
+                  <!-- HeroAnimator glides the bar between the once-a-second updates -->
+                  <ProgressBar x:Name="SongProgress" Grid.Column="1" Height="3" Margin="8,0" Minimum="0" Maximum="{Binding SongDuration}" Value="{Binding SongElapsed, Mode=OneWay}"
                                Foreground="{DynamicResource Accent}" Background="{DynamicResource ControlStroke}" VerticalAlignment="Center"
                                AutomationProperties.Name="Song position">
                     <ProgressBar.Template>
@@ -312,7 +349,25 @@
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE892;" FontSize="14"/>
                   </Button>
                   <Button Style="{StaticResource IconButton}" Command="{Binding PlayPauseCommand}" ToolTip="{Binding PlayPauseText}" AutomationProperties.Name="{Binding PlayPauseText}">
-                    <TextBlock Style="{StaticResource Icon}" Text="{Binding PlayPauseGlyph}" FontSize="14"/>
+                    <!-- The icon pops in from a little smaller each time it swaps between play and pause. -->
+                    <TextBlock Style="{StaticResource Icon}" Text="{Binding PlayPauseGlyph, NotifyOnTargetUpdated=True}" FontSize="14" RenderTransformOrigin="0.5,0.5">
+                      <TextBlock.RenderTransform>
+                        <ScaleTransform/>
+                      </TextBlock.RenderTransform>
+                      <TextBlock.Triggers>
+                        <EventTrigger RoutedEvent="Binding.TargetUpdated">
+                          <BeginStoryboard>
+                            <Storyboard>
+                              <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="{x:Static b:Motion.Normal}"/>
+                              <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)"
+                                               From="0.6" To="1" Duration="{x:Static b:Motion.Normal}" EasingFunction="{StaticResource EaseOut}"/>
+                              <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)"
+                                               From="0.6" To="1" Duration="{x:Static b:Motion.Normal}" EasingFunction="{StaticResource EaseOut}"/>
+                            </Storyboard>
+                          </BeginStoryboard>
+                        </EventTrigger>
+                      </TextBlock.Triggers>
+                    </TextBlock>
                   </Button>
                   <Button Style="{StaticResource IconButton}" Command="{Binding NextCommand}" ToolTip="Next" AutomationProperties.Name="Next">
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE893;" FontSize="14"/>
