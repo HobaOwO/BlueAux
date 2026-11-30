@@ -240,7 +240,7 @@ namespace BlueAux
         public ICommand PreviousCommand { get; private set; }
         public ICommand PlayPauseCommand { get; private set; }
         public ICommand NextCommand { get; private set; }
-        // Only for phones that tell us what they play (an iPhone with its LE pairing).
+        // Only while the phone reports a song (also when paused, so you can press play again).
         public bool ShowMediaControls { get { return mediaPhone != null; } }
         public bool CanControlMedia { get { return canControlMedia; } }
         public string PlayPauseGlyph { get { return mediaPlaying ? "" : ""; } }
@@ -587,7 +587,7 @@ namespace BlueAux
                 Raise("ShowPrimaryAction");
                 Raise("ShowSecondaryAction");
             }
-            var controlled = streaming.FirstOrDefault(s => engine.Media.LeAddressOf(s) != 0);
+            var controlled = streaming.FirstOrDefault(s => engine.Media.TitleOf(s) != null);
             if (controlled != mediaPhone)
             {
                 mediaPhone = controlled;
