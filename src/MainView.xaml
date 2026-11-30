@@ -121,6 +121,44 @@
       <Button Style="{StaticResource ThemeSwatch}" Command="{Binding SelectCommand}" AutomationProperties.Name="{Binding Name}"/>
     </DataTemplate>
 
+    <!-- Song mode (the phone names a song) is a widget: the title bar's buttons fade out while the mouse
+         is away from the window and come back when it's over it. -->
+    <Style x:Key="SongModeChrome" TargetType="FrameworkElement">
+      <Style.Triggers>
+        <MultiDataTrigger>
+          <MultiDataTrigger.Conditions>
+            <Condition Binding="{Binding ShowMediaControls}" Value="True"/>
+            <Condition Binding="{Binding IsMainOpen}" Value="True"/>
+            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Window}}" Value="False"/>
+            <!-- Over the maximize button Windows has the mouse (snap layouts), so WPF thinks it left: MainWindow tags it. -->
+            <Condition Binding="{Binding Tag, ElementName=MaxButton}" Value="{x:Null}"/>
+          </MultiDataTrigger.Conditions>
+          <MultiDataTrigger.EnterActions>
+            <BeginStoryboard>
+              <Storyboard>
+                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="0" Duration="{x:Static b:Motion.Slow}"/>
+              </Storyboard>
+            </BeginStoryboard>
+          </MultiDataTrigger.EnterActions>
+          <MultiDataTrigger.ExitActions>
+            <BeginStoryboard>
+              <Storyboard>
+                <DoubleAnimation Storyboard.TargetProperty="Opacity" To="1" Duration="{x:Static b:Motion.Fast}"/>
+              </Storyboard>
+            </BeginStoryboard>
+          </MultiDataTrigger.ExitActions>
+        </MultiDataTrigger>
+      </Style.Triggers>
+    </Style>
+
+    <!-- Collapsed in song mode, so the window is just the now-playing card -->
+    <Style x:Key="HiddenInSongMode" TargetType="FrameworkElement">
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding ShowMediaControls}" Value="True">
+          <Setter Property="Visibility" Value="Collapsed"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
   </Grid.Resources>
 
   <Grid.RowDefinitions>
@@ -130,12 +168,13 @@
 
   <!-- The title bar is ours (MainWindow's WindowChrome): no icon, no name, just the page's own buttons
        and the three caption buttons, drawn here so they take the theme's colours. -->
-  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+  <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" shell:WindowChrome.IsHitTestVisibleInChrome="True"
+              Style="{StaticResource SongModeChrome}">
     <Button x:Name="MinButton" Style="{StaticResource CaptionButton}" Content="&#xE921;" ToolTip="Minimize" AutomationProperties.Name="Minimize"/>
     <Button x:Name="MaxButton" Style="{StaticResource CaptionButton}" Content="&#xE922;" AutomationProperties.Name="Maximize"/>
     <Button x:Name="CloseButton" Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" ToolTip="Close" AutomationProperties.Name="Close"/>
   </StackPanel>
-  <Grid Visibility="{Binding IsMainOpen, Converter={StaticResource BoolToVis}}">
+  <Grid Visibility="{Binding IsMainOpen, Converter={StaticResource BoolToVis}}" Style="{StaticResource SongModeChrome}">
     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,142,0"
                 shell:WindowChrome.IsHitTestVisibleInChrome="True">
       <Button Style="{StaticResource IconButton}" Command="{Binding PairCommand}" ToolTip="Add a phone" AutomationProperties.Name="Add a phone">
@@ -162,13 +201,33 @@
       <TranslateTransform/>
     </Grid.RenderTransform>
     <ScrollViewer x:Name="MainScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
-      <StackPanel Margin="16,8,16,16">
+      <StackPanel>
+        <StackPanel.Style>
+          <Style TargetType="StackPanel">
+            <Setter Property="Margin" Value="16,8,16,16"/>
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding ShowMediaControls}" Value="True">
+                <Setter Property="Margin" Value="16,8,16,0"/>
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </StackPanel.Style>
 
         <!-- Now playing: the song (or the phone), how it's doing, and what you can do about it -->
-        <ContentControl Style="{StaticResource HeroCard}" Margin="-16,-8,-16,0" Padding="16,40,16,16">
+        <ContentControl Margin="-16,-8,-16,0">
+          <ContentControl.Style>
+            <Style TargetType="ContentControl" BasedOn="{StaticResource HeroCard}">
+              <Setter Property="Padding" Value="16,40,16,16"/>
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding ShowMediaControls}" Value="True">
+                  <Setter Property="Padding" Value="16,40,16,24"/>
+                </DataTrigger>
+              </Style.Triggers>
+            </Style>
+          </ContentControl.Style>
           <Grid>
             <!-- The song's own colours, as a soft tint over the whole card (the art shrunk to 4 x 4 pixels, drawn big) -->
-            <Border x:Name="Ambient" Margin="-16,-40,-16,-16" CornerRadius="0,0,11,11" Opacity="0" RenderOptions.BitmapScalingMode="Linear">
+            <Border x:Name="Ambient" Margin="-16,-40,-16,-24" Opacity="0" RenderOptions.BitmapScalingMode="Linear">
               <Border.Background>
                 <ImageBrush ImageSource="{Binding HeroAmbient}" Stretch="Fill"/>
               </Border.Background>
@@ -345,7 +404,13 @@
                   </ProgressBar>
                   <TextBlock Grid.Column="2" Style="{StaticResource Caption}" Text="{Binding SongDurationText}" Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center"/>
                 </Grid>
-                <StackPanel Orientation="Horizontal" Margin="-8,0,0,0" IsEnabled="{Binding CanControlMedia}">
+                <Grid>
+                <Button Style="{StaticResource IconButton}" Command="{Binding FixAudioCommand}" HorizontalAlignment="Right" Margin="0,0,-8,0"
+                        Visibility="{Binding ShowFixAudio, Converter={StaticResource BoolToVis}}" AutomationProperties.Name="Fix sound"
+                        ToolTip="No sound? Press play on your phone, then click this to reconnect. With an iPhone, pressing a volume button does the same.">
+                  <TextBlock Style="{StaticResource Icon}" Text="&#xE90F;" FontSize="14"/>
+                </Button>
+                <StackPanel Orientation="Horizontal" Margin="-8,0,0,0" IsEnabled="{Binding CanControlMedia}" HorizontalAlignment="Left">
                   <Button Style="{StaticResource IconButton}" Command="{Binding PreviousCommand}" ToolTip="Previous" AutomationProperties.Name="Previous">
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE892;" FontSize="14"/>
                   </Button>
@@ -374,12 +439,13 @@
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE893;" FontSize="14"/>
                   </Button>
                 </StackPanel>
+                </Grid>
                 </StackPanel>
               </StackPanel>
             </Grid>
 
             <!-- Fix sound and the obvious next thing, side by side -->
-            <WrapPanel Margin="0,16,0,0">
+            <WrapPanel Margin="0,16,0,0" Style="{StaticResource HiddenInSongMode}">
               <Button Style="{StaticResource Button}" Command="{Binding FixAudioCommand}" Margin="0,0,8,0"
                       Visibility="{Binding ShowFixAudio, Converter={StaticResource BoolToVis}}"
                       ToolTip="No sound? Press play on your phone, then click this to reconnect. With an iPhone, pressing a volume button does the same.">
@@ -405,6 +471,7 @@
           </StackPanel>
         </Border>
 
+        <StackPanel Style="{StaticResource HiddenInSongMode}">
         <!-- An iPhone this PC only has the audio pairing for: one tap to let it show songs (PhoneSetup) -->
         <ContentControl Style="{StaticResource AppearingCard}" Margin="0,8,0,0" Padding="16,8,8,8"
                         Visibility="{Binding ShowSongSetup, Converter={StaticResource BoolToVis}}">
@@ -451,10 +518,28 @@
                         Visibility="{Binding ShowDeviceList, Converter={StaticResource BoolToVis}}">
           <ItemsControl ItemsSource="{Binding Devices}" ItemTemplate="{StaticResource DeviceRow}" AlternationCount="1000" Focusable="False"/>
         </ContentControl>
+        </StackPanel>
 
         <!-- CoPlay: the phone on other BlueAux PCs at the same moment (CoPlaySession) -->
-        <ContentControl Style="{StaticResource Card}" Margin="0,8,0,0" Padding="16,8,8,8"
-                        Visibility="{Binding CoPlay, Converter={StaticResource BoolToVis}}">
+        <ContentControl Margin="0,8,0,0" Padding="16,8,8,8">
+          <ContentControl.Style>
+            <Style TargetType="ContentControl" BasedOn="{StaticResource Card}">
+              <Setter Property="Visibility" Value="Collapsed"/>
+              <Style.Triggers>
+                <DataTrigger Binding="{Binding CoPlay}" Value="True">
+                  <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <MultiDataTrigger>
+                  <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding CoPlay}" Value="True"/>
+                    <Condition Binding="{Binding ShowMediaControls}" Value="True"/>
+                    <Condition Binding="{Binding IsCoPlayOn}" Value="False"/>
+                  </MultiDataTrigger.Conditions>
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                </MultiDataTrigger>
+              </Style.Triggers>
+            </Style>
+          </ContentControl.Style>
           <StackPanel>
             <Grid MinHeight="40">
               <Grid.ColumnDefinitions>

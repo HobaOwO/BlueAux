@@ -23,7 +23,7 @@
   <BooleanToVisibilityConverter x:Key="BoolToVis"/>
   <CornerRadius x:Key="ControlCorner">4</CornerRadius>
   <CornerRadius x:Key="CardCorner">8</CornerRadius>
-  <CornerRadius x:Key="HeroCorner">0,0,12,12</CornerRadius>
+  <CornerRadius x:Key="HeroCorner">0</CornerRadius>
   <CubicEase x:Key="EaseOut" EasingMode="EaseOut"/>
 
   <!-- ============ Type ramp ============ -->
@@ -150,7 +150,7 @@
   </Style>
 
   <!-- The now-playing card: a header across the top of the window, under the title bar's buttons, so the
-       song's colours fill that strip instead of leaving it empty. Rounded at the bottom only. -->
+       song's colours fill that strip instead of leaving it empty. In song mode it fills the whole window. -->
   <Style x:Key="HeroCard" TargetType="ContentControl" BasedOn="{StaticResource Card}">
     <Setter Property="Template">
       <Setter.Value>
