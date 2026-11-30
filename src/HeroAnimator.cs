@@ -56,7 +56,7 @@ namespace BlueAux
             shownArt = viewModel.HeroArt;
             handler = (s, e) =>
             {
-                if (e.PropertyName == "HeroState" || e.PropertyName == "HeroSong") Apply();
+                if (e.PropertyName == "HeroState" || e.PropertyName == "HeroSong" || e.PropertyName == "SongPlaying") Apply();
                 else if (e.PropertyName == "HeroTitle") TitleChanged();
                 else if (e.PropertyName == "HeroArt") ArtChanged();
                 else if (e.PropertyName == "SongElapsed") ProgressChanged();
@@ -89,7 +89,8 @@ namespace BlueAux
             bars.Visibility = playing ? Visibility.Visible : Visibility.Collapsed;
             glyph.Visibility = playing ? Visibility.Collapsed : Visibility.Visible;
 
-            string key = (active ? state : "inactive") + (showArt ? "/art" : "");
+            bool spinning = showArt && viewModel.SongPlaying;
+            string key = (active ? state : "inactive") + (showArt ? "/art" : "") + (spinning ? "/spin" : "");
             if (key == appliedState) return;
             bool wasPlaying = appliedState != null && appliedState.StartsWith("Streaming");
             appliedState = key;
@@ -115,7 +116,8 @@ namespace BlueAux
             }
             else if (showArt)
             {
-                Spin(true);
+                // Paused: the record rests.
+                if (spinning) Spin(true);
             }
             else if (state == "Streaming")
             {

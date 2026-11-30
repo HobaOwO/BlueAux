@@ -246,6 +246,8 @@ namespace BlueAux
         public bool ShowMediaControls { get { return mediaPhone != null; } }
         public bool CanControlMedia { get { return canControlMedia; } }
         public string PlayPauseGlyph { get { return mediaPlaying ? "" : ""; } }
+        // The song on the card is playing (not paused): the record spins.
+        public bool SongPlaying { get { return mediaPlaying; } }
         public bool ShowSongProgress { get { return showProgress; } }
         public double SongElapsed { get { return songElapsed; } }
         public double SongDuration { get { return songDuration; } }
@@ -489,6 +491,8 @@ namespace BlueAux
             bool primary = true;
             bool isSong = false;
             AlbumArt.Art cover = null;
+            // The phone whose song the card shows; only then are there buttons and a progress bar.
+            DeviceSession songPhone = null;
             if (engine.RadioStatus == RadioStatus.Missing)
             {
                 state = "Off";
@@ -514,11 +518,12 @@ namespace BlueAux
             {
                 state = "Streaming";
                 string phones = string.Join(" & ", streaming.Select(s => s.DisplayName));
-                // An iPhone tells us the song while it plays. Only while playing: apps like TikTok don't
-                // report themselves, so "paused" can mean the last music app is paused while another plays.
-                string song = engine.Media.PlaybackOf(streaming[0]) == PhonePlayback.Playing ? engine.Media.TitleOf(streaming[0]) : null;
+                // An iPhone tells us the song, playing or paused, so the buttons stay put when you pause. (Apps
+                // like TikTok don't report themselves: then it shows the paused music app's song, with play.)
+                string song = engine.Media.TitleOf(streaming[0]);
                 if (song != null)
                 {
+                    songPhone = streaming[0];
                     title = song;
                     subtitle = engine.Media.ArtistOf(streaming[0]) ?? "";
                     device = phones;
@@ -601,14 +606,18 @@ namespace BlueAux
                 Raise("ShowPrimaryAction");
                 Raise("ShowSecondaryAction");
             }
-            var controlled = streaming.FirstOrDefault(s => engine.Media.TitleOf(s) != null);
+            var controlled = songPhone;
             if (controlled != mediaPhone)
             {
                 mediaPhone = controlled;
                 Raise("ShowMediaControls");
             }
             Set(ref canControlMedia, engine.Media.CanControl(mediaPhone), "CanControlMedia");
-            if (Set(ref mediaPlaying, engine.Media.PlaybackOf(mediaPhone) == PhonePlayback.Playing, "PlayPauseGlyph")) Raise("PlayPauseText");
+            if (Set(ref mediaPlaying, engine.Media.PlaybackOf(mediaPhone) == PhonePlayback.Playing, "PlayPauseGlyph"))
+            {
+                Raise("PlayPauseText");
+                Raise("SongPlaying");
+            }
             double at, length;
             bool known = engine.Media.PositionOf(mediaPhone, out at, out length);
             Set(ref showProgress, known, "ShowSongProgress");
