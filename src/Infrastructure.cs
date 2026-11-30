@@ -24,7 +24,7 @@ namespace BlueAux
         public const string Tagline = "Use your PC as a Bluetooth speaker for your phone";
         // Used for the settings folder, the start-up entry and the single-instance lock.
         public const string Id = "BlueAux";
-        public const string Version = "1.6.3";
+        public const string Version = "1.7.0";
         // Built from source and run from its bin folder (next to build.cmd): a test copy, which mustn't update
         // itself or take over the start-up entry and Start menu shortcut from the copy the user installed.
         // "build.cmd /define:TESTBUILD" makes one that stays a test copy wherever it runs (sent to a tester).
