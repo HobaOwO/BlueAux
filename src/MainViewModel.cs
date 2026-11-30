@@ -44,6 +44,8 @@ namespace BlueAux
         DeviceSession mediaPhone;
         bool canControlMedia;
         bool mediaPlaying;
+        double songElapsed, songDuration;
+        bool showProgress;
 
         public MainViewModel(ReceiverEngine engine, AppSettings settings, CoPlaySession coPlay, Updater updater)
         {
@@ -244,6 +246,11 @@ namespace BlueAux
         public bool ShowMediaControls { get { return mediaPhone != null; } }
         public bool CanControlMedia { get { return canControlMedia; } }
         public string PlayPauseGlyph { get { return mediaPlaying ? "" : ""; } }
+        public bool ShowSongProgress { get { return showProgress; } }
+        public double SongElapsed { get { return songElapsed; } }
+        public double SongDuration { get { return songDuration; } }
+        public string SongElapsedText { get { return Clock(songElapsed); } }
+        public string SongDurationText { get { return Clock(songDuration); } }
         public string PlayPauseText { get { return mediaPlaying ? "Pause" : "Play"; } }
         public ImageSource HeroArt { get { return heroArt == null ? null : heroArt.Image; } }
         public ImageSource HeroAmbient { get { return heroArt == null ? null : heroArt.Ambient; } }
@@ -454,6 +461,13 @@ namespace BlueAux
             }
         }
 
+        // 95 s -> "1:35", an hour or more -> "1:02:03".
+        static string Clock(double seconds)
+        {
+            var t = TimeSpan.FromSeconds(Math.Floor(seconds));
+            return t.TotalHours >= 1 ? t.ToString(@"h\:mm\:ss") : t.ToString(@"m\:ss");
+        }
+
         void Refresh()
         {
             var visible = engine.Sessions.Where(s => !s.IsHidden).ToList();
@@ -595,6 +609,11 @@ namespace BlueAux
             }
             Set(ref canControlMedia, engine.Media.CanControl(mediaPhone), "CanControlMedia");
             if (Set(ref mediaPlaying, engine.Media.PlaybackOf(mediaPhone) == PhonePlayback.Playing, "PlayPauseGlyph")) Raise("PlayPauseText");
+            double at, length;
+            bool known = engine.Media.PositionOf(mediaPhone, out at, out length);
+            Set(ref showProgress, known, "ShowSongProgress");
+            if (Set(ref songDuration, known ? length : 0, "SongDuration")) Raise("SongDurationText");
+            if (Set(ref songElapsed, known ? Math.Floor(at) : 0, "SongElapsed")) Raise("SongElapsedText");
             RefreshSongSetup(streaming);
             Set(ref showDeviceList, visible.Count > 1, "ShowDeviceList");
             Raise("ShowPcSilenced");

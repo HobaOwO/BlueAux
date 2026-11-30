@@ -44,6 +44,9 @@ namespace BlueAux
         BluetoothLEDevice device;
         GattDeviceService service;
         GattCharacteristic remote;
+        // Where the song was (s) when the phone last said, how fast it moves (0 paused, 1 playing), and its length.
+        double elapsed, rate, duration;
+        DateTime elapsedAt;
         // Windows stops delivering updates once nothing references this object, so we hold on to it.
         GattCharacteristic updates;
         byte[] supported;
@@ -105,6 +108,17 @@ namespace BlueAux
         public string ArtistOf(DeviceSession phone)
         {
             return TitleOf(phone) != null && !string.IsNullOrEmpty(shownArtist) ? shownArtist : null;
+        }
+
+        // How far into the song this phone is, and how long the song is (seconds). False when unknown.
+        // The phone only says where it is on a change (play, pause, seek, new song), so we count on from there.
+        public bool PositionOf(DeviceSession phone, out double at, out double length)
+        {
+            at = 0;
+            length = duration;
+            if (TitleOf(phone) == null || duration <= 0 || elapsedAt == DateTime.MinValue) return false;
+            at = Math.Max(0, Math.Min(duration, elapsed + rate * (DateTime.UtcNow - elapsedAt).TotalSeconds));
+            return true;
         }
 
         // Whether Send can reach this phone now.
@@ -230,6 +244,10 @@ namespace BlueAux
                 await Write(news, new byte[] { 0, 0, 1, 2 });
                 await Write(news, new byte[] { 2, 0, 1, 2, 3 });
                 if (gen != generation) return;
+                // On a link that was already up (the iPhone keeps it, or an earlier BlueAux had it), iOS only
+                // notifies changes, so ask for what's there now.
+                await ReadCurrent(svc, gen);
+                if (gen != generation) return;
 
                 var link = dev;
                 link.ConnectionStatusChanged += (d, o) =>
@@ -296,8 +314,14 @@ namespace BlueAux
             else if (data[0] == 0 && data[1] == 1)
             {
                 // "state,rate,elapsed": 0 paused, 1 playing, 2 rewinding, 3 fast-forwarding.
-                int comma = value.IndexOf(',');
-                string state = comma >= 0 ? value.Substring(0, comma) : value;
+                var parts = value.Split(',');
+                string state = parts[0];
+                if (parts.Length >= 3)
+                {
+                    double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out rate);
+                    double.TryParse(parts[2], NumberStyles.Float, CultureInfo.InvariantCulture, out elapsed);
+                    elapsedAt = now;
+                }
                 var next = state == "1" ? PhonePlayback.Playing : PhonePlayback.Paused;
                 if (next != playback)
                 {
@@ -318,6 +342,7 @@ namespace BlueAux
             }
             else if (data[0] == 2 && data[1] == 0) SetTrack(title, value, now);
             else if (data[0] == 2 && data[1] == 2) SetTrack(value, artist, now);
+            else if (data[0] == 2 && data[1] == 3) double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out duration);
         }
 
         void SetTrack(string newTitle, string newArtist, DateTime now)
@@ -353,6 +378,8 @@ namespace BlueAux
             Dispose(svc, dev);
             playback = PhonePlayback.Unknown;
             app = title = artist = shownTitle = shownArtist = null;
+            elapsed = rate = duration = 0;
+            elapsedAt = DateTime.MinValue;
             volume = null;
             volumeChangedAt = DateTime.MinValue;
             if (hadInfo) Raise();
@@ -472,6 +499,35 @@ namespace BlueAux
                 await Task.Delay(2000);
             }
             return null;
+        }
+
+        static readonly Guid EntityAttributeId = new Guid("C6B2F38C-23AB-46D8-A6AB-A3A870BBD5D7");
+
+        // App, play state, artist, title and length as they are now: write [entity, attribute], read the value.
+        async Task ReadCurrent(GattDeviceService svc, int gen)
+        {
+            try
+            {
+                var attribute = await Characteristic(svc, EntityAttributeId);
+                byte[][] wanted = { new byte[] { 0, 0 }, new byte[] { 0, 1 }, new byte[] { 2, 0 }, new byte[] { 2, 2 }, new byte[] { 2, 3 } };
+                foreach (var pair in wanted)
+                {
+                    await Write(attribute, pair);
+                    var read = await Within(attribute.ReadValueAsync(BluetoothCacheMode.Uncached), 15);
+                    if (gen != generation) return;
+                    if (read.Status != GattCommunicationStatus.Success) continue;
+                    byte[] value = Bytes(read.Value);
+                    var update = new byte[3 + value.Length];
+                    update[0] = pair[0];
+                    update[1] = pair[1];
+                    Array.Copy(value, 0, update, 3, value.Length);
+                    OnUpdate(update);
+                }
+            }
+            catch (Exception ex)
+            {
+                Note("couldn't read what's playing right now: " + ex.Message);
+            }
         }
 
         static async Task<GattCharacteristic> Characteristic(GattDeviceService svc, Guid id)

@@ -284,8 +284,30 @@
                 <TextBlock Style="{StaticResource BodySecondary}" Text="{Binding HeroSubtitle}" ToolTip="{Binding HeroSubtitle}"/>
                 <TextBlock Style="{StaticResource Caption}" Text="{Binding HeroDevice}" Foreground="{DynamicResource TextTertiary}" Margin="0,2,0,0"/>
                 <!-- Buttons on the phone, over its Bluetooth LE link -->
-                <StackPanel Orientation="Horizontal" Margin="-8,4,0,0" IsEnabled="{Binding CanControlMedia}"
-                            Visibility="{Binding ShowMediaControls, Converter={StaticResource BoolToVis}}">
+                <StackPanel Margin="0,4,0,0" Visibility="{Binding ShowMediaControls, Converter={StaticResource BoolToVis}}">
+                <!-- Where the song is: the phone can't jump to a point, so this only shows it -->
+                <Grid Visibility="{Binding ShowSongProgress, Converter={StaticResource BoolToVis}}" Margin="0,2,0,2">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Style="{StaticResource Caption}" Text="{Binding SongElapsedText}" Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center"/>
+                  <ProgressBar Grid.Column="1" Height="3" Margin="8,0" Minimum="0" Maximum="{Binding SongDuration}" Value="{Binding SongElapsed, Mode=OneWay}"
+                               Foreground="{DynamicResource Accent}" Background="{DynamicResource ControlStroke}" VerticalAlignment="Center"
+                               AutomationProperties.Name="Song position">
+                    <ProgressBar.Template>
+                      <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                          <Border x:Name="PART_Track" CornerRadius="1.5" Background="{TemplateBinding Background}"/>
+                          <Border x:Name="PART_Indicator" CornerRadius="1.5" Background="{TemplateBinding Foreground}" HorizontalAlignment="Left"/>
+                        </Grid>
+                      </ControlTemplate>
+                    </ProgressBar.Template>
+                  </ProgressBar>
+                  <TextBlock Grid.Column="2" Style="{StaticResource Caption}" Text="{Binding SongDurationText}" Foreground="{DynamicResource TextTertiary}" VerticalAlignment="Center"/>
+                </Grid>
+                <StackPanel Orientation="Horizontal" Margin="-8,0,0,0" IsEnabled="{Binding CanControlMedia}">
                   <Button Style="{StaticResource IconButton}" Command="{Binding PreviousCommand}" ToolTip="Previous" AutomationProperties.Name="Previous">
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE892;" FontSize="14"/>
                   </Button>
@@ -295,6 +317,7 @@
                   <Button Style="{StaticResource IconButton}" Command="{Binding NextCommand}" ToolTip="Next" AutomationProperties.Name="Next">
                     <TextBlock Style="{StaticResource Icon}" Text="&#xE893;" FontSize="14"/>
                   </Button>
+                </StackPanel>
                 </StackPanel>
               </StackPanel>
             </Grid>
