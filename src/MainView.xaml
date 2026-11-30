@@ -156,7 +156,8 @@
   </Grid>
 
   <!-- ===================== Main page ===================== -->
-  <Grid Grid.Row="1" Style="{StaticResource MainPage}" Visibility="{Binding IsMainOpen, Converter={StaticResource BoolToVis}}">
+  <!-- Starts at the very top, behind the title bar's buttons: the now-playing card is the window's header. -->
+  <Grid Grid.RowSpan="2" Panel.ZIndex="-1" Style="{StaticResource MainPage}" Visibility="{Binding IsMainOpen, Converter={StaticResource BoolToVis}}">
     <Grid.RenderTransform>
       <TranslateTransform/>
     </Grid.RenderTransform>
@@ -164,14 +165,14 @@
       <StackPanel Margin="16,8,16,16">
 
         <!-- Now playing: the song (or the phone), how it's doing, and what you can do about it -->
-        <ContentControl Style="{StaticResource HeroCard}">
+        <ContentControl Style="{StaticResource HeroCard}" Margin="-16,-8,-16,0" Padding="16,40,16,16">
           <Grid>
             <!-- The song's own colours, as a soft tint over the whole card (the art shrunk to 4 x 4 pixels, drawn big) -->
-            <Rectangle x:Name="Ambient" Margin="-16" RadiusX="11" RadiusY="11" Opacity="0" RenderOptions.BitmapScalingMode="Linear">
-              <Rectangle.Fill>
+            <Border x:Name="Ambient" Margin="-16,-40,-16,-16" CornerRadius="0,0,11,11" Opacity="0" RenderOptions.BitmapScalingMode="Linear">
+              <Border.Background>
                 <ImageBrush ImageSource="{Binding HeroAmbient}" Stretch="Fill"/>
-              </Rectangle.Fill>
-            </Rectangle>
+              </Border.Background>
+            </Border>
           <StackPanel>
             <Grid>
               <Grid.ColumnDefinitions>

@@ -23,7 +23,7 @@
   <BooleanToVisibilityConverter x:Key="BoolToVis"/>
   <CornerRadius x:Key="ControlCorner">4</CornerRadius>
   <CornerRadius x:Key="CardCorner">8</CornerRadius>
-  <CornerRadius x:Key="HeroCorner">12</CornerRadius>
+  <CornerRadius x:Key="HeroCorner">0,0,12,12</CornerRadius>
   <CubicEase x:Key="EaseOut" EasingMode="EaseOut"/>
 
   <!-- ============ Type ramp ============ -->
@@ -149,7 +149,8 @@
     </Setter>
   </Style>
 
-  <!-- The now-playing card: bigger corners and a hairline that catches the light at the top. -->
+  <!-- The now-playing card: a header across the top of the window, under the title bar's buttons, so the
+       song's colours fill that strip instead of leaving it empty. Rounded at the bottom only. -->
   <Style x:Key="HeroCard" TargetType="ContentControl" BasedOn="{StaticResource Card}">
     <Setter Property="Template">
       <Setter.Value>
@@ -161,7 +162,7 @@
                 <BlurEffect Radius="14"/>
               </Border.Effect>
             </Border>
-            <Border Background="{DynamicResource CardFill}" BorderBrush="{DynamicResource HeroStroke}" BorderThickness="1"
+            <Border Background="{DynamicResource CardFill}" BorderBrush="{DynamicResource CardStroke}" BorderThickness="0,0,0,1"
                     CornerRadius="{StaticResource HeroCorner}" Padding="{TemplateBinding Padding}" ClipToBounds="True">
               <ContentPresenter/>
             </Border>
