@@ -40,6 +40,8 @@ namespace BlueAux
         readonly AlbumArt art;
         readonly SystemMedia systemMedia;
         bool heroSong;
+        // Playing along with a CoPlay host: its song (null otherwise).
+        CoPlaySong remoteSong;
         AlbumArt.Art heroArt;
         // The phone the play/pause, next and previous buttons act on (null: no buttons).
         DeviceSession mediaPhone;
@@ -122,14 +124,29 @@ namespace BlueAux
             systemMedia = new SystemMedia(System.Windows.Application.Current.Dispatcher);
             systemMedia.Pressed += button =>
             {
-                if (button == Windows.Media.SystemMediaTransportControlsButton.Play) engine.Media.Send(mediaPhone, PhoneMedia.PlayCommand);
-                else if (button == Windows.Media.SystemMediaTransportControlsButton.Pause) engine.Media.Send(mediaPhone, PhoneMedia.PauseCommand);
-                else if (button == Windows.Media.SystemMediaTransportControlsButton.Next) engine.Media.Send(mediaPhone, PhoneMedia.NextCommand);
-                else if (button == Windows.Media.SystemMediaTransportControlsButton.Previous) engine.Media.Send(mediaPhone, PhoneMedia.PreviousCommand);
+                if (button == Windows.Media.SystemMediaTransportControlsButton.Play) Press(PhoneMedia.PlayCommand);
+                else if (button == Windows.Media.SystemMediaTransportControlsButton.Pause) Press(PhoneMedia.PauseCommand);
+                else if (button == Windows.Media.SystemMediaTransportControlsButton.Next) Press(PhoneMedia.NextCommand);
+                else if (button == Windows.Media.SystemMediaTransportControlsButton.Previous) Press(PhoneMedia.PreviousCommand);
             };
-            PreviousCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.PreviousCommand));
-            PlayPauseCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.ToggleCommand));
-            NextCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.NextCommand));
+            PreviousCommand = new RelayCommand(() => Press(PhoneMedia.PreviousCommand));
+            PlayPauseCommand = new RelayCommand(() => Press(PhoneMedia.ToggleCommand));
+            NextCommand = new RelayCommand(() => Press(PhoneMedia.NextCommand));
+            // CoPlay: guests see this phone's song, and may press its buttons if the host allows it.
+            coPlay.SongSource = () =>
+            {
+                double at, length;
+                bool known = engine.Media.PositionOf(mediaPhone, out at, out length);
+                return mediaPhone == null ? null : new CoPlaySong
+                {
+                    Title = engine.Media.TitleOf(mediaPhone),
+                    Artist = engine.Media.ArtistOf(mediaPhone),
+                    Playing = engine.Media.PlaybackOf(mediaPhone) == PhonePlayback.Playing,
+                    At = known ? at : 0,
+                    Length = known ? length : 0,
+                };
+            };
+            coPlay.ControlPressed += command => engine.Media.Send(mediaPhone, command);
 
             engine.Changed += Refresh;
             engine.Ticked += Refresh;
@@ -252,7 +269,7 @@ namespace BlueAux
         public ICommand PlayPauseCommand { get; private set; }
         public ICommand NextCommand { get; private set; }
         // Only while the phone reports a song (also when paused, so you can press play again).
-        public bool ShowMediaControls { get { return mediaPhone != null; } }
+        public bool ShowMediaControls { get { return mediaPhone != null || remoteSong != null; } }
         public bool CanControlMedia { get { return canControlMedia; } }
         public string PlayPauseGlyph { get { return mediaPlaying ? "" : ""; } }
         // The song on the card is playing (not paused): the record spins.
@@ -268,7 +285,7 @@ namespace BlueAux
         public string HeroActionText { get { return heroAction; } }
         public bool ShowPrimaryAction { get { return heroAction != null && heroActionPrimary; } }
         public bool ShowSecondaryAction { get { return heroAction != null && !heroActionPrimary; } }
-        public bool ShowFixAudio { get { return heroState == "Streaming"; } }
+        public bool ShowFixAudio { get { return heroState == "Streaming" && remoteSong == null; } }
         public bool ShowConnectingHint { get { return heroState == "Connecting"; } }
 
         // With one phone, the big status at the top says it all; the list only helps with several.
@@ -395,6 +412,21 @@ namespace BlueAux
             Raise("CoPlayAdjustText");
         }
 
+        // A button on the card or in Windows' media controls: to this PC's phone, or the CoPlay host's.
+        void Press(byte command)
+        {
+            if (remoteSong != null) coPlay.SendControl(command);
+            else engine.Media.Send(mediaPhone, command);
+        }
+
+        public bool IsCoPlayHosting { get { return coPlay.Mode == CoPlaySession.Modes.Hosting; } }
+
+        public bool CoPlayGuestControl
+        {
+            get { return coPlay.GuestControl; }
+            set { coPlay.GuestControl = value; Raise(); }
+        }
+
         void RefreshCoPlay()
         {
             var found = coPlay.Mode == CoPlaySession.Modes.Searching ? coPlay.Hosts : new System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<string, System.Net.IPEndPoint>>();
@@ -410,8 +442,11 @@ namespace BlueAux
             Raise("IsCoPlayOff");
             Raise("IsCoPlayOn");
             Raise("IsCoPlaySearching");
+            Raise("IsCoPlayHosting");
             Raise("ShowCoPlaySync");
             Raise("CoPlayStatus");
+            // A guest's card follows the host's song.
+            if (coPlay.Mode == CoPlaySession.Modes.Joined || remoteSong != null) Refresh();
         }
 
         void SetIdleMinutes(int minutes)
@@ -502,7 +537,19 @@ namespace BlueAux
             AlbumArt.Art cover = null;
             // The phone whose song the card shows; only then are there buttons and a progress bar.
             DeviceSession songPhone = null;
-            if (engine.RadioStatus == RadioStatus.Missing)
+            // Playing along with a CoPlay host: its song, even on a PC without Bluetooth.
+            var remote = coPlay.Mode == CoPlaySession.Modes.Joined ? coPlay.RemoteSong : null;
+            if (remote != null)
+            {
+                state = "Streaming";
+                title = remote.Title;
+                subtitle = remote.Artist ?? "";
+                device = "Playing from " + coPlay.HostName;
+                isSong = true;
+                if (settings.AlbumArt) cover = art.Lookup(title, subtitle);
+                primary = false;
+            }
+            else if (engine.RadioStatus == RadioStatus.Missing)
             {
                 state = "Off";
                 title = "No Bluetooth found";
@@ -616,23 +663,33 @@ namespace BlueAux
                 Raise("ShowSecondaryAction");
             }
             var controlled = songPhone;
-            if (controlled != mediaPhone)
+            if (controlled != mediaPhone || (remote == null) != (remoteSong == null))
             {
                 mediaPhone = controlled;
+                remoteSong = remote;
                 Raise("ShowMediaControls");
+                Raise("ShowFixAudio");
             }
-            Set(ref canControlMedia, engine.Media.CanControl(mediaPhone), "CanControlMedia");
-            if (Set(ref mediaPlaying, engine.Media.PlaybackOf(mediaPhone) == PhonePlayback.Playing, "PlayPauseGlyph"))
+            remoteSong = remote;
+            Set(ref canControlMedia, remote != null ? remote.AllowControl : engine.Media.CanControl(mediaPhone), "CanControlMedia");
+            if (Set(ref mediaPlaying, remote != null ? remote.Playing : engine.Media.PlaybackOf(mediaPhone) == PhonePlayback.Playing, "PlayPauseGlyph"))
             {
                 Raise("PlayPauseText");
                 Raise("SongPlaying");
             }
             double at, length;
-            bool known = engine.Media.PositionOf(mediaPhone, out at, out length);
+            bool known;
+            if (remote != null)
+            {
+                at = remote.AtNow;
+                length = remote.Length;
+                known = length > 0;
+            }
+            else known = engine.Media.PositionOf(mediaPhone, out at, out length);
             Set(ref showProgress, known, "ShowSongProgress");
             if (Set(ref songDuration, known ? length : 0, "SongDuration")) Raise("SongDurationText");
             if (Set(ref songElapsed, known ? Math.Floor(at) : 0, "SongElapsed")) Raise("SongElapsedText");
-            systemMedia.Update(mediaPhone != null ? heroTitle : null, heroSubtitle, mediaPlaying, at, known ? length : 0,
+            systemMedia.Update(mediaPhone != null || remote != null ? heroTitle : null, heroSubtitle, mediaPlaying, at, known ? length : 0,
                 heroArt != null ? heroArt.File : null);
             RefreshSongSetup(streaming);
             Set(ref showDeviceList, visible.Count > 1, "ShowDeviceList");

@@ -60,6 +60,8 @@ namespace BlueAux
         public string CoPlayMutedStream;
         // CoPlay's card on the main page; off until someone wants it.
         public bool CoPlay;
+        // CoPlay host: guests may play, pause and skip the phone.
+        public bool CoPlayGuestControl;
         // Install new releases from GitHub by themselves (Updater).
         public bool AutoUpdate = true;
         public List<DeviceSettings> Devices = new List<DeviceSettings>();

@@ -63,11 +63,80 @@ namespace BlueAux
         }
     }
 
+    // What the host's phone is playing, sent to guests every second: they show it on their own card.
+    public sealed class CoPlaySong
+    {
+        public string Title, Artist;
+        public bool Playing, AllowControl;
+        // Seconds into the song and its length; Length 0 when unknown.
+        public double At, Length;
+        // When a guest got it, to count the position on.
+        public DateTime Received;
+
+        // Where the song is now on this PC, which plays it CoPlayPlayer.Delay behind the host.
+        public double AtNow
+        {
+            get
+            {
+                if (!Playing) return At;
+                double behind = (double)CoPlayPlayer.Delay / HostClock.Second;
+                return Math.Max(0, Math.Min(Length, At + (DateTime.UtcNow - Received).TotalSeconds - behind));
+            }
+        }
+
+        // Body: flags (1 playing, 2 control allowed), at and length in ms (4 bytes each), then title and
+        // artist, each a 1-byte length and up to 200 bytes of UTF-8. No title: nothing is playing.
+        public byte[] Write()
+        {
+            byte[] title = Text(Title), artist = Text(Artist);
+            var p = CoPlayWire.Packet(CoPlayWire.Song, 9 + 2 + title.Length + artist.Length);
+            p[4] = (byte)((Playing ? 1 : 0) | (AllowControl ? 2 : 0));
+            Buffer.BlockCopy(BitConverter.GetBytes((int)(At * 1000)), 0, p, 5, 4);
+            Buffer.BlockCopy(BitConverter.GetBytes((int)(Length * 1000)), 0, p, 9, 4);
+            p[13] = (byte)title.Length;
+            Buffer.BlockCopy(title, 0, p, 14, title.Length);
+            p[14 + title.Length] = (byte)artist.Length;
+            Buffer.BlockCopy(artist, 0, p, 15 + title.Length, artist.Length);
+            return p;
+        }
+
+        // Null when the packet is malformed.
+        public static CoPlaySong Read(byte[] p)
+        {
+            if (p.Length < 15) return null;
+            int titleLength = p[13];
+            if (p.Length < 15 + titleLength) return null;
+            int artistLength = p[14 + titleLength];
+            if (p.Length < 15 + titleLength + artistLength) return null;
+            return new CoPlaySong
+            {
+                Playing = (p[4] & 1) != 0,
+                AllowControl = (p[4] & 2) != 0,
+                At = Math.Max(0, BitConverter.ToInt32(p, 5) / 1000.0),
+                Length = Math.Max(0, BitConverter.ToInt32(p, 9) / 1000.0),
+                Title = Encoding.UTF8.GetString(p, 14, titleLength),
+                Artist = Encoding.UTF8.GetString(p, 15 + titleLength, artistLength),
+                Received = DateTime.UtcNow,
+            };
+        }
+
+        // shortcut: cuts at 200 bytes, which can split a UTF-8 character at the end; titles are rarely that long.
+        static byte[] Text(string s)
+        {
+            byte[] b = Encoding.UTF8.GetBytes(s ?? "");
+            if (b.Length > 200) Array.Resize(ref b, 200);
+            return b;
+        }
+    }
+
     // Every packet starts "BX", the version and its type. Anything else on the port is ignored.
     static class CoPlayWire
     {
         public const int Port = 47101;
         public const byte Audio = 1, Ping = 2, Pong = 3, Discover = 4, HostHere = 5, Bye = 6;
+        // Song: host to guests, what's playing (CoPlaySong). Control: guest to host, a button (PhoneMedia's
+        // PlayCommand...PreviousCommand).
+        public const byte Song = 7, Control = 8;
         // The audio on the wire: 48 kHz, 16-bit stereo. 240 frames (5 ms, 960 bytes) per packet fits one
         // Wi-Fi frame without splitting.
         public const int Rate = 48000, FrameBytes = 4, MaxFrames = 240, AudioHeader = 12;
@@ -138,6 +207,8 @@ namespace BlueAux
 
         // Raised on a background thread when a guest joins or leaves.
         public event Action GuestsChanged;
+        // A guest pressed a playback button (background thread).
+        public event Action<byte> Control;
 
         // Throws SocketException when the port is taken (another host on this PC).
         public CoPlayHost(string name)
@@ -188,6 +259,12 @@ namespace BlueAux
                         CoPlayWire.Put(pong, 12, HostClock.Now);
                         Send(pong, from);
                         Seen(from, CoPlayWire.NameIn(p, 12));
+                        break;
+                    case CoPlayWire.Control:
+                        bool known;
+                        lock (guests) known = guests.ContainsKey(from);
+                        var control = Control;
+                        if (known && p.Length >= 5 && control != null) control(p[4]);
                         break;
                     case CoPlayWire.Bye:
                         bool left;
@@ -253,6 +330,13 @@ namespace BlueAux
             }
         }
 
+        public void SendToGuests(byte[] p)
+        {
+            IPEndPoint[] targets;
+            lock (guests) targets = guests.Keys.ToArray();
+            foreach (var target in targets) Send(p, target);
+        }
+
         void Send(byte[] p, IPEndPoint to)
         {
             try
@@ -303,6 +387,8 @@ namespace BlueAux
         public event Action<long, byte[], int, int> Audio;
         // The host stopped hosting.
         public event Action HostLeft;
+        // What the host's phone is playing (background thread).
+        public event Action<CoPlaySong> Song;
 
         public CoPlayGuest(IPEndPoint host, string hostName)
         {
@@ -326,6 +412,14 @@ namespace BlueAux
         public bool Receiving { get { return HostClock.Now - Interlocked.Read(ref lastAudio) < 2 * HostClock.Second; } }
 
         public long ToHost(long local) { return local + Offset; }
+
+        public void SendControl(byte command)
+        {
+            var p = CoPlayWire.Packet(CoPlayWire.Control, 1);
+            p[4] = command;
+            try { udp.Send(p, p.Length, Host); }
+            catch { }
+        }
 
         void Ping()
         {
@@ -367,6 +461,11 @@ namespace BlueAux
                         Interlocked.Increment(ref audioPackets);
                         var handler = Audio;
                         if (handler != null) handler(BitConverter.ToInt64(p, 4), p, CoPlayWire.AudioHeader, bytes / CoPlayWire.FrameBytes);
+                        break;
+                    case CoPlayWire.Song:
+                        var song = CoPlaySong.Read(p);
+                        var told = Song;
+                        if (song != null && told != null) told(song);
                         break;
                     case CoPlayWire.Bye:
                         CoPlayLog.Write("guest: the host stopped");
@@ -494,9 +593,20 @@ namespace BlueAux
                     };
                     var capture = phone ? new PhoneCapture(send) : null;
                     var tone = phone ? null : new ToneSource(send, args.Contains("wobble") ? 1 : args.Contains("wobble-raw") ? 2 : 0);
-                    while (true)
+                    // A made-up song for the guests' cards; `control` lets them press its buttons, which pause it.
+                    var song = new CoPlaySong { Title = "Test song", Artist = "BlueAux", Playing = true, Length = 200, AllowControl = args.Contains("control") };
+                    var started = DateTime.UtcNow;
+                    host.Control += command =>
                     {
-                        Thread.Sleep(2000);
+                        CoPlayLog.Write("host: a guest pressed button {0}", command);
+                        song.Playing = command == 0 || (command == 2 && !song.Playing);
+                    };
+                    for (int second = 0; ; second++)
+                    {
+                        Thread.Sleep(1000);
+                        song.At = (DateTime.UtcNow - started).TotalSeconds % 200;
+                        host.SendToGuests(song.Write());
+                        if (second % 2 == 0) continue;
                         // With no window there's no phone watcher: take whichever phone stream Windows has active.
                         if (capture != null) capture.InputId = SoundCheck.InputIdOf(SoundCheck.Read(Guid.Empty, null).StreamId);
                         CoPlayLog.Write("host: {0} guest(s) [{1}], {2} packets sent{3}", host.GuestNames.Length, string.Join(", ", host.GuestNames),

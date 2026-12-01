@@ -587,6 +587,11 @@
                 <TextBlock Style="{StaticResource BodySecondary}" Text="ms" VerticalAlignment="Center" Margin="4,0,0,0"/>
               </StackPanel>
             </Grid>
+            <CheckBox Style="{StaticResource Switch}" IsChecked="{Binding CoPlayGuestControl}" MinHeight="40" Margin="28,0,0,0"
+                      Visibility="{Binding IsCoPlayHosting, Converter={StaticResource BoolToVis}}"
+                      ToolTip="The other PCs get play, pause and skip buttons for your phone">
+              <TextBlock Style="{StaticResource BodySecondary}" Text="Let other PCs play, pause and skip"/>
+            </CheckBox>
           </StackPanel>
         </ContentControl>
 

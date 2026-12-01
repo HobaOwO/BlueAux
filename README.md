@@ -60,7 +60,7 @@ iPhones tell paired accessories what they play, the same way they tell car stere
 An iPhone sends only the title and artist, so BlueAux looks the cover up in Apple's iTunes catalogue (Deezer as a fallback). Turn **Album art** off in Settings and no song is sent anywhere. The only other thing BlueAux contacts is GitHub, to look for updates (turn **Update automatically** off to stop that; **Check for updates** under **More** still works).
 
 **Can several PCs play my phone at the same time?**
-Yes, with **CoPlay**. Turn on **Settings → CoPlay** on every PC (all on the same Wi-Fi). On the PC your phone is connected to, press **Host**; on the others press **Join**, then the host's name. They all play the same music at the same moment, about 0.3 s after the phone. If one sounds early or late, nudge **Sync this PC** on it. If Windows Firewall asks, allow **Private networks**.
+Yes, with **CoPlay**. Turn on **Settings → CoPlay** on every PC (all on the same Wi-Fi). On the PC your phone is connected to, press **Host**; on the others press **Join**, then the host's name. They all play the same music at the same moment, about 0.3 s after the phone. If one sounds early or late, nudge **Sync this PC** on it. If Windows Firewall asks, allow **Private networks**. The other PCs show the song that's playing; to let them play, pause and skip it too, turn on **Let other PCs play, pause and skip** on the host.
 
 **How do I update?**
 BlueAux looks for a new version a minute after it starts and then every hour, and installs it once nothing has played for 2 minutes. To update right away: **Settings → More → Check for updates**. (From 1.5 or older, download the new version once by hand.)

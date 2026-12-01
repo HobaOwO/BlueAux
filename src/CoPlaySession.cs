@@ -63,6 +63,38 @@ namespace BlueAux
         public bool PhoneFound { get { return capture != null && capture.Running; } }
 
         public event Action Changed;
+        // Host: a guest pressed play/pause/next/previous and guests may control playback (UI thread).
+        public event Action<byte> ControlPressed;
+        // Host: what the phone is playing now (null or no title: nothing), sent to guests every second.
+        public Func<CoPlaySong> SongSource;
+        // Guest: what the host's phone is playing, while it keeps telling us (null otherwise).
+        public CoPlaySong RemoteSong
+        {
+            get
+            {
+                var song = remoteSong;
+                return song != null && DateTime.UtcNow - song.Received < TimeSpan.FromSeconds(4) && !string.IsNullOrEmpty(song.Title) ? song : null;
+            }
+        }
+        CoPlaySong remoteSong;
+
+        // Host: let guests play, pause and skip.
+        public bool GuestControl
+        {
+            get { return settings.CoPlayGuestControl; }
+            set
+            {
+                settings.CoPlayGuestControl = value;
+                settings.Save();
+                SendSong();
+            }
+        }
+
+        // Guest: press a button on the host's phone.
+        public void SendControl(byte command)
+        {
+            if (guest != null) guest.SendControl(command);
+        }
 
         public int AdjustMs
         {
@@ -91,6 +123,13 @@ namespace BlueAux
             }
             Log.Info("CoPlay: hosting");
             host.GuestsChanged += () => ui.BeginInvoke(new Action(Raise));
+            host.Control += command => ui.BeginInvoke(new Action(() =>
+            {
+                var pressed = ControlPressed;
+                if (Mode != Modes.Hosting || !settings.CoPlayGuestControl || command > 4 || pressed == null) return;
+                CoPlayLog.Write("host: a guest pressed button {0}", command);
+                pressed(command);
+            }));
             player = new CoPlayPlayer(t => t, false) { Adjust = settings.CoPlayAdjustMs * HostClock.Ms };
             var sending = host;
             var playing = player;
@@ -121,6 +160,12 @@ namespace BlueAux
             player = new CoPlayPlayer(joined.ToHost, false) { Adjust = settings.CoPlayAdjustMs * HostClock.Ms };
             var playing = player;
             joined.Audio += playing.Add;
+            joined.Song += song => ui.BeginInvoke(new Action(() =>
+            {
+                if (guest != joined) return;
+                remoteSong = song;
+                Raise();
+            }));
             joined.HostLeft += () => ui.BeginInvoke(new Action(() =>
             {
                 if (guest != joined) return;
@@ -143,6 +188,7 @@ namespace BlueAux
             host = null;
             guest = null;
             player = null;
+            remoteSong = null;
             Unmute();
             Hosts = new List<KeyValuePair<string, IPEndPoint>>();
             Problem = null;
@@ -169,6 +215,7 @@ namespace BlueAux
                     CoPlayLog.Write("host: muted Windows' own copy of the phone; this PC plays it in step with the guests");
                 }
                 else if (!capture.Running) Unmute();
+                SendSong();
             }
             else if (settings.CoPlayMutedStream != null && SoundCheck.SetStreamMute(settings.CoPlayMutedStream, false))
             {
@@ -177,6 +224,15 @@ namespace BlueAux
                 settings.Save();
                 CoPlayLog.Write("unmuted the phone's stream left muted by an earlier run");
             }
+        }
+
+        void SendSong()
+        {
+            if (host == null) return;
+            var source = SongSource;
+            var song = (source != null ? source() : null) ?? new CoPlaySong();
+            song.AllowControl = settings.CoPlayGuestControl;
+            host.SendToGuests(song.Write());
         }
 
         void Unmute()
