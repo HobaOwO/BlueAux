@@ -38,6 +38,7 @@ namespace BlueAux
         SetupStep setupStep;
         readonly ThemeOption[] themes;
         readonly AlbumArt art;
+        readonly SystemMedia systemMedia;
         bool heroSong;
         AlbumArt.Art heroArt;
         // The phone the play/pause, next and previous buttons act on (null: no buttons).
@@ -118,6 +119,14 @@ namespace BlueAux
             CoPlayAdjustLessCommand = new RelayCommand(() => SetCoPlayAdjust(coPlay.AdjustMs - 10));
             CoPlayAdjustMoreCommand = new RelayCommand(() => SetCoPlayAdjust(coPlay.AdjustMs + 10));
             coPlay.Changed += RefreshCoPlay;
+            systemMedia = new SystemMedia(System.Windows.Application.Current.Dispatcher);
+            systemMedia.Pressed += button =>
+            {
+                if (button == Windows.Media.SystemMediaTransportControlsButton.Play) engine.Media.Send(mediaPhone, PhoneMedia.PlayCommand);
+                else if (button == Windows.Media.SystemMediaTransportControlsButton.Pause) engine.Media.Send(mediaPhone, PhoneMedia.PauseCommand);
+                else if (button == Windows.Media.SystemMediaTransportControlsButton.Next) engine.Media.Send(mediaPhone, PhoneMedia.NextCommand);
+                else if (button == Windows.Media.SystemMediaTransportControlsButton.Previous) engine.Media.Send(mediaPhone, PhoneMedia.PreviousCommand);
+            };
             PreviousCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.PreviousCommand));
             PlayPauseCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.ToggleCommand));
             NextCommand = new RelayCommand(() => engine.Media.Send(mediaPhone, PhoneMedia.NextCommand));
@@ -623,6 +632,8 @@ namespace BlueAux
             Set(ref showProgress, known, "ShowSongProgress");
             if (Set(ref songDuration, known ? length : 0, "SongDuration")) Raise("SongDurationText");
             if (Set(ref songElapsed, known ? Math.Floor(at) : 0, "SongElapsed")) Raise("SongElapsedText");
+            systemMedia.Update(mediaPhone != null ? heroTitle : null, heroSubtitle, mediaPlaying, at, known ? length : 0,
+                heroArt != null ? heroArt.File : null);
             RefreshSongSetup(streaming);
             Set(ref showDeviceList, visible.Count > 1, "ShowDeviceList");
             Raise("ShowPcSilenced");

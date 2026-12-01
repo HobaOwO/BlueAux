@@ -22,6 +22,8 @@ namespace BlueAux
             public BitmapSource Image;
             // The art shrunk to a few pixels: stretched over the card it makes a soft tint in the song's colours.
             public BitmapSource Ambient;
+            // The cover on disk (null if it couldn't be saved), for Windows' media controls.
+            public string File;
         }
 
         const int MaxCached = 40;
@@ -95,6 +97,7 @@ namespace BlueAux
                 try
                 {
                     art = Decode(bytes);
+                    if (File.Exists(file)) art.File = file;
                 }
                 catch (Exception ex)
                 {
