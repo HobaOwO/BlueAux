@@ -22,6 +22,11 @@ namespace BlueAux
                 IconFactory.SaveIco(args[1]);
                 return 0;
             }
+            // The old version, watching over an update (Updater.Watch).
+            int oldProcess;
+            if (args.Length >= 4 && args[0] == "--watch-update" && int.TryParse(args[3], out oldProcess))
+                return Updater.Watch(args[1], args[2], oldProcess, args.Contains("--minimized"));
+            if (args.Contains("--self-check")) return SelfCheck.Run(args.Last());
             // Hidden test switches: a CoPlay host or guest with no window and no single-instance lock (CoPlayDebug).
             if (args.Length >= 1 && args[0].StartsWith("--coplay-")) return CoPlayDebug.Run(args);
 
@@ -31,7 +36,8 @@ namespace BlueAux
             using (var mutex = new Mutex(true, MutexName + (UiTest ? ".Test" : ""), out createdNew))
             {
                 // Just updated: the old copy is still closing; wait for it rather than wake it.
-                if (!createdNew && args.Contains("--updated"))
+                string rolledBack = args.SkipWhile(a => a != "--rolled-back").Skip(1).FirstOrDefault();
+                if (!createdNew && (args.Contains("--updated") || rolledBack != null))
                 {
                     try
                     {
@@ -57,7 +63,7 @@ namespace BlueAux
 
                 using (var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName + (UiTest ? ".Test" : "")))
                 {
-                    var app = new App(args.Contains("--minimized"), args.Contains("--updated"), showEvent);
+                    var app = new App(args.Contains("--minimized"), args.Contains("--updated"), rolledBack, showEvent);
                     return app.Run();
                 }
             }
@@ -68,6 +74,8 @@ namespace BlueAux
     {
         readonly bool startHidden;
         readonly bool justUpdated;
+        // The version that was just undone because it didn't start (null otherwise).
+        readonly string rolledBack;
         readonly EventWaitHandle showEvent;
         AppSettings settings;
         ReceiverEngine engine;
@@ -81,10 +89,11 @@ namespace BlueAux
         bool keepingAwake;
         bool exiting;
 
-        public App(bool startHidden, bool justUpdated, EventWaitHandle showEvent)
+        public App(bool startHidden, bool justUpdated, string rolledBack, EventWaitHandle showEvent)
         {
             this.startHidden = startHidden;
             this.justUpdated = justUpdated;
+            this.rolledBack = rolledBack;
             this.showEvent = showEvent;
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
         }
@@ -161,6 +170,21 @@ namespace BlueAux
                 Log.Info("Updated to {0} {1}", AppInfo.Name, AppInfo.Version);
                 Notify(AppInfo.Name + " updated", "You now have version " + AppInfo.Version + ".", null);
             }
+
+            if (rolledBack != null)
+            {
+                updater.RolledBack(rolledBack);
+                Notify(AppInfo.Name + " undid an update", "Version " + rolledBack + " didn't start properly, so you're back on " + AppInfo.Version + ".", null);
+            }
+            coPlay.GuestAsked += name => Notify(name + " wants to play along", "Click to let it in or not.", ShowMainWindow);
+            // Still running after 10 s: tells the old version that this update works.
+            var working = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+            working.Tick += (s, args) =>
+            {
+                working.Stop();
+                Updater.ReportStarted();
+            };
+            working.Start();
 
             var listener = new Thread(ListenForShowRequests) { IsBackground = true, Name = "Show listener" };
             listener.Start();
@@ -274,10 +298,18 @@ namespace BlueAux
             Shutdown();
         }
 
-        void RestartForUpdate(string args)
+        void RestartForUpdate(string exe, string args)
         {
-            bool visible = window != null && window.IsVisible;
-            System.Diagnostics.Process.Start(System.Reflection.Assembly.GetExecutingAssembly().Location, args + (visible ? "" : " --minimized"));
+            string hidden = window != null && window.IsVisible ? "" : " --minimized";
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, args + hidden) { UseShellExecute = false }).Dispose();
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Couldn't start the copy that watches the update; starting the new version without it", ex);
+                System.Diagnostics.Process.Start(System.Reflection.Assembly.GetExecutingAssembly().Location, "--updated" + hidden);
+            }
             ExitApp();
         }
 
@@ -285,6 +317,7 @@ namespace BlueAux
         {
             if (exiting) return;
             exiting = true;
+            Updater.ReportStarted();
             coPlay.Stop();
             engine.Shutdown();
             tray.Dispose();

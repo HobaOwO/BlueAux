@@ -5,6 +5,7 @@ BlueAux uses the Bluetooth audio receiver built into Windows 10 2004+ and Window
 ## Connecting like a car stereo
 
 - If auto-connect is on, the app calls out to the phone itself. It retries quickly after a drop, then every 20–30 seconds, starting with the phone you used last.
+- A phone that's away takes 5–6 seconds to fail; one that's there but refuses fails in under 4. After three quick failures in a row the app suggests turning the phone's Bluetooth off and on, which is what helps.
 - It also tries right away when:
   - the phone's Bluetooth link comes up,
   - the PC wakes from sleep,
@@ -123,6 +124,10 @@ The UI follows Fluent 2, the design system Windows 11 uses. It's rebuilt in plai
 
 The window is destroyed when it's closed to the tray, and the working set is trimmed. That leaves about 10–20 MB in the tray while a phone is playing, and less when none is connected.
 
+## Updates
+
+The new version replaces `BlueAux.exe`, and a copy of the old one stays in the settings folder (`BlueAux.previous.exe`). That copy starts the new version with no window and waits for it to report that it has run for 10 seconds. If it crashes, can't run or hasn't reported after 2 minutes, the copy puts itself back, and that version isn't installed by itself again (*Check for updates* still tries it). This protects updates installed *by* 1.7.5 or later.
+
 ## Building
 
-`build.cmd` calls `csc.exe` from .NET Framework 4.8 with references to the WinRT metadata in `C:\Windows\System32\WinMetadata`. WinRT `await` helpers are included in the source, because the stock ones need the Windows SDK.
+`build.cmd` calls `csc.exe` from .NET Framework 4.8 with references to the WinRT metadata in `C:\Windows\System32\WinMetadata`. WinRT `await` helpers are included in the source, because the stock ones need the Windows SDK. After building, it runs `BlueAux.exe --self-check` (`SelfCheck.cs`): the window in every theme, settings, the update checksum, and CoPlay's Allow. The build fails if any of them does.

@@ -568,6 +568,22 @@
                 </DataTemplate>
               </ItemsControl.ItemTemplate>
             </ItemsControl>
+            <ItemsControl ItemsSource="{Binding CoPlayAsks}" Focusable="False" Margin="28,0,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Grid MinHeight="40">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Body}" Text="{Binding Text}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
+                    <Button Grid.Column="1" Style="{StaticResource Button}" Content="No" Command="{Binding DenyCommand}" VerticalAlignment="Center" Margin="0,0,8,0" ToolTip="Don't let this PC hear your phone"/>
+                    <Button Grid.Column="2" Style="{StaticResource AccentButton}" Content="Allow" Command="{Binding AllowCommand}" VerticalAlignment="Center" ToolTip="Until you stop hosting"/>
+                  </Grid>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
             <Grid MinHeight="40" Margin="28,0,0,0" Visibility="{Binding ShowCoPlaySync, Converter={StaticResource BoolToVis}}">
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>

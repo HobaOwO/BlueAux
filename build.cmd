@@ -31,4 +31,12 @@ if not exist src\app.ico (
   if exist src\app.ico call "%~f0" %* & exit /b
 )
 
+rem Try the new build: anything broken here must not be released.
+start "" /wait bin\BlueAux.exe --self-check bin\self-check.txt
+if errorlevel 1 (
+  type bin\self-check.txt
+  echo Built, but the self-check failed.
+  exit /b 1
+)
+type bin\self-check.txt
 echo Built bin\BlueAux.exe

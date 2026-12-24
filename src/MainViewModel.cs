@@ -16,6 +16,7 @@ namespace BlueAux
         readonly CoPlaySession coPlay;
         readonly Updater updater;
         readonly ObservableCollection<CoPlayHostOption> coPlayHosts = new ObservableCollection<CoPlayHostOption>();
+        readonly ObservableCollection<CoPlayAsk> coPlayAsks = new ObservableCollection<CoPlayAsk>();
         readonly AppSettings settings;
         readonly ListCollectionView devices;
         readonly ListCollectionView allDevices;
@@ -368,6 +369,7 @@ namespace BlueAux
         public bool IsCoPlaySearching { get { return coPlay.Mode == CoPlaySession.Modes.Searching; } }
         public bool ShowCoPlaySync { get { return coPlay.Mode == CoPlaySession.Modes.Hosting || coPlay.Mode == CoPlaySession.Modes.Joined; } }
         public ObservableCollection<CoPlayHostOption> CoPlayHosts { get { return coPlayHosts; } }
+        public ObservableCollection<CoPlayAsk> CoPlayAsks { get { return coPlayAsks; } }
 
         public string CoPlayStatus
         {
@@ -377,6 +379,7 @@ namespace BlueAux
                 {
                     case CoPlaySession.Modes.Hosting:
                         string[] guests = coPlay.GuestNames;
+                        if (guests.Length == 0 && coPlayAsks.Count > 0) return "Hosting. Only PCs you allow can hear your phone.";
                         if (guests.Length == 0)
                             return "Hosting. On the other PCs, open BlueAux and press Join. If they can't find this one, allow BlueAux through Windows Firewall here (private networks).";
                         return "Playing on " + (guests.Length == 1 ? "1 other PC: " : guests.Length + " other PCs: ") + string.Join(", ", guests)
@@ -386,6 +389,7 @@ namespace BlueAux
                     case CoPlaySession.Modes.Joined:
                         if (!coPlay.HostAnswering)
                             return "No answer from " + coPlay.HostName + ". On that PC, allow BlueAux through Windows Firewall (private networks).";
+                        if (coPlay.WaitingForHost) return "Waiting for " + coPlay.HostName + " to let this PC in";
                         return coPlay.Receiving ? "Playing along with " + coPlay.HostName : "Connected to " + coPlay.HostName + ". Waiting for music.";
                     default:
                         return coPlay.Problem ?? "Play your phone on other PCs at the same moment";
@@ -437,6 +441,12 @@ namespace BlueAux
                     var host = each;
                     coPlayHosts.Add(new CoPlayHostOption(host.Key, new RelayCommand(() => coPlay.Join(host.Key, host.Value))));
                 }
+            }
+            var asks = coPlay.Asking;
+            if (!asks.SequenceEqual(coPlayAsks.Select(a => a.Guest)))
+            {
+                coPlayAsks.Clear();
+                foreach (var ask in asks) coPlayAsks.Add(new CoPlayAsk(ask, coPlay.Answer));
             }
             Raise("IsCoPlayOff");
             Raise("IsCoPlayOn");
@@ -604,7 +614,8 @@ namespace BlueAux
             else if (mainDevice != null && mainDevice.RecentlyFailedToConnect)
             {
                 state = "Failed";
-                subtitle = mainDevice.LastError == "Not found nearby" || mainDevice.LastError == null
+                subtitle = mainDevice.KeepsRefusing ? DeviceSession.RefusingHint
+                    : mainDevice.LastError == "Not found nearby" || mainDevice.LastError == null
                     ? "Couldn't connect. Is Bluetooth on?"
                     : mainDevice.LastError;
                 glyph = "";
@@ -627,7 +638,7 @@ namespace BlueAux
             else if (visible.Any(s => s.State == LinkState.Waiting))
             {
                 state = "Waiting";
-                subtitle = "Connects when it's nearby";
+                subtitle = mainDevice != null && mainDevice.KeepsRefusing ? DeviceSession.RefusingHint : "Connects when it's nearby";
                 action = "Connect";
                 primary = false;
             }
@@ -708,6 +719,22 @@ namespace BlueAux
 
         public string Name { get; private set; }
         public ICommand JoinCommand { get; private set; }
+    }
+
+    // A PC that wants to play along with this one.
+    public sealed class CoPlayAsk
+    {
+        public CoPlayAsk(System.Collections.Generic.KeyValuePair<string, System.Net.IPEndPoint> guest, Action<System.Net.IPEndPoint, bool> answer)
+        {
+            Guest = guest;
+            AllowCommand = new RelayCommand(() => answer(guest.Value, true));
+            DenyCommand = new RelayCommand(() => answer(guest.Value, false));
+        }
+
+        public System.Collections.Generic.KeyValuePair<string, System.Net.IPEndPoint> Guest { get; private set; }
+        public string Text { get { return Guest.Key + " wants to play along"; } }
+        public ICommand AllowCommand { get; private set; }
+        public ICommand DenyCommand { get; private set; }
     }
 
     // A theme in the Settings swatch row.

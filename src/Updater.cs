@@ -13,7 +13,8 @@ namespace BlueAux
     // Keeps BlueAux up to date from GitHub: looks at the latest release (never a pre-release) soon after start
     // and every hour, downloads its BlueAux.exe when it's newer, and swaps it in once nothing is playing.
     // Windows lets a running .exe be renamed, so the new one takes its place and the old one is deleted
-    // at the next start.
+    // at the next start. A copy of the old one stays in the settings folder: it starts the new version and
+    // puts itself back if that one doesn't get going (Watch).
     public sealed class Updater
     {
         const string LatestUrl = "https://api.github.com/repos/HobaOwO/BlueAux/releases/latest";
@@ -24,7 +25,7 @@ namespace BlueAux
         readonly AppSettings settings;
         readonly Dispatcher ui;
         readonly Func<bool> busy;
-        readonly Action<string> restart;
+        readonly Action<string, string> restart;
         DateTime nextCheck = DateTime.UtcNow.AddMinutes(1);
         bool checking, gaveUp;
         string ready, readyVersion;
@@ -34,11 +35,12 @@ namespace BlueAux
         public event Action StatusChanged;
 
         static string Exe { get { return Assembly.GetExecutingAssembly().Location; } }
+        static string Previous { get { return Path.Combine(AppSettings.Folder, "BlueAux.previous.exe"); } }
         static string Download { get { return Path.Combine(AppSettings.Folder, "BlueAux.update.exe"); } }
 
         // auto: check and install by itself (off for the UI test). busy: true while swapping would interrupt
-        // something. restart: start the new .exe with these arguments and quit.
-        public Updater(AppSettings settings, Dispatcher ui, bool auto, Func<bool> busy, Action<string> restart)
+        // something. restart: start this .exe with these arguments and quit.
+        public Updater(AppSettings settings, Dispatcher ui, bool auto, Func<bool> busy, Action<string, string> restart)
         {
             this.settings = settings;
             this.ui = ui;
@@ -76,7 +78,9 @@ namespace BlueAux
             nextCheck = DateTime.UtcNow + CheckEvery;
             checking = true;
             if (installNow) SetStatus("Checking for updates...");
-            Task.Run(() => Check()).ContinueWith(t => ui.BeginInvoke(new Action(() =>
+            // A version that didn't start here is only tried again when asked for.
+            string skip = installNow ? null : settings.SkippedUpdate;
+            Task.Run(() => Check(skip)).ContinueWith(t => ui.BeginInvoke(new Action(() =>
             {
                 checking = false;
                 if (t.IsFaulted)
@@ -107,13 +111,13 @@ namespace BlueAux
         }
 
         // Returns the new version once its .exe is downloaded, or null when this one is the latest.
-        static string Check()
+        static string Check(string skip)
         {
             var release = (Dictionary<string, object>)new JavaScriptSerializer().DeserializeObject(
                 System.Text.Encoding.UTF8.GetString(Get(LatestUrl, 10000)));
             string tag = release["tag_name"] as string ?? "";
             Version latest, current = new Version(AppInfo.Version);
-            if (!Version.TryParse(tag.TrimStart('v', 'V'), out latest) || latest <= current) return null;
+            if (!Version.TryParse(tag.TrimStart('v', 'V'), out latest) || latest <= current || latest.ToString() == skip) return null;
 
             foreach (Dictionary<string, object> asset in (object[])release["assets"])
             {
@@ -151,6 +155,8 @@ namespace BlueAux
             try
             {
                 TryDelete(old);
+                // Written, not copied: a copy keeps the "downloaded from the internet" mark, and Windows would ask about it.
+                File.WriteAllBytes(Previous, File.ReadAllBytes(exe));
                 File.Move(exe, old);
                 try
                 {
@@ -172,7 +178,106 @@ namespace BlueAux
             }
             Log.Info("Installed BlueAux {0}; restarting", readyVersion);
             SetStatus("Installing version " + readyVersion + "...");
-            restart("--updated");
+            restart(Previous, string.Format("--watch-update \"{0}\" {1} {2}", exe, readyVersion, Process.GetCurrentProcess().Id));
+        }
+
+        const string StartedEvent = "Local\\" + AppInfo.Id + ".UpdateStarted";
+        // Cold starts on a slow PC take a while; a working version reports after 10 s of running (App).
+        const int StartTimeoutMs = 120000;
+
+        // Runs in the kept copy of the old version, with no window: starts the new one, and if it crashes, won't
+        // run or hangs before it reports in, puts the old one back and starts that.
+        public static int Watch(string exe, string version, int oldProcess, bool minimized)
+        {
+            string hidden = minimized ? " --minimized" : "";
+            try
+            {
+                using (var old = Process.GetProcessById(oldProcess)) old.WaitForExit(30000);
+            }
+            catch (ArgumentException)
+            {
+                // Already gone.
+            }
+            if (StartsWell(exe, "--updated" + hidden)) return 0;
+
+            for (int i = 0; ; i++)
+            {
+                try
+                {
+                    // Completely written before the bad one goes, so there's always a whole BlueAux.exe or its .old.
+                    File.WriteAllBytes(exe + ".old", File.ReadAllBytes(Exe));
+                    File.Delete(exe);
+                    File.Move(exe + ".old", exe);
+                    Start(exe, "--rolled-back " + version + hidden).Dispose();
+                    return 0;
+                }
+                catch (Exception ex)
+                {
+                    // A virus scanner can hold a file for a moment.
+                    if (i < 20)
+                    {
+                        System.Threading.Thread.Sleep(500);
+                        continue;
+                    }
+                    System.Windows.MessageBox.Show("Version " + version + " didn't start, and the previous one couldn't be put back (" + ex.Message.Trim()
+                        + ").\n\nDownload BlueAux again from " + AppInfo.RepoUrl + "/releases", AppInfo.Name);
+                    return 1;
+                }
+            }
+        }
+
+        static bool StartsWell(string exe, string args)
+        {
+            using (var started = new System.Threading.EventWaitHandle(false, System.Threading.EventResetMode.ManualReset, StartedEvent))
+            {
+                try
+                {
+                    using (var process = Start(exe, args))
+                    {
+                        var clock = Stopwatch.StartNew();
+                        while (!process.HasExited && clock.ElapsedMilliseconds < StartTimeoutMs)
+                            if (started.WaitOne(250)) return true;
+                        if (started.WaitOne(0)) return true;
+                        if (!process.HasExited)
+                        {
+                            process.Kill();
+                            process.WaitForExit(5000);
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // Windows can't run the file, or it ended in between.
+                }
+                return started.WaitOne(0);
+            }
+        }
+
+        static Process Start(string exe, string args)
+        {
+            return Process.Start(new ProcessStartInfo(exe, args) { UseShellExecute = false });
+        }
+
+        // The new version works (or was closed normally): the old copy can stop watching.
+        public static void ReportStarted()
+        {
+            try
+            {
+                using (var started = System.Threading.EventWaitHandle.OpenExisting(StartedEvent)) started.Set();
+            }
+            catch
+            {
+                // Not started by an update.
+            }
+        }
+
+        // This is the old version again, because the new one didn't start.
+        public void RolledBack(string version)
+        {
+            settings.SkippedUpdate = version;
+            settings.Save();
+            Log.Info("BlueAux {0} didn't start properly, so {1} is back", version, AppInfo.Version);
+            SetStatus("Version " + version + " didn't start properly here, so BlueAux went back to " + AppInfo.Version + ".");
         }
 
         static byte[] Get(string url, int timeoutMs)

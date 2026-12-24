@@ -129,6 +129,8 @@ namespace BlueAux
         // Song: host to guests, what's playing (CoPlaySong). Control: guest to host, a button (PhoneMedia's
         // PlayCommand...PreviousCommand).
         public const byte Song = 7, Control = 8;
+        // Host to a guest that still needs a yes there. Versions before 1.7.5 ignore it and say "waiting for music".
+        public const byte Waiting = 9;
         // The audio on the wire: 48 kHz, 16-bit stereo. 240 frames (5 ms, 960 bytes) per packet fits one
         // Wi-Fi frame without splitting.
         public const int Rate = 48000, FrameBytes = 4, MaxFrames = 240, AudioHeader = 12;
@@ -173,39 +175,55 @@ namespace BlueAux
         // that only means a guest or host went away, so turn it off (SIO_UDP_CONNRESET).
         public static UdpClient Open(int port)
         {
+            return Open(new IPEndPoint(IPAddress.Any, port));
+        }
+
+        public static UdpClient Open(IPEndPoint listen)
+        {
             var udp = new UdpClient(AddressFamily.InterNetwork);
             udp.Client.IOControl(-1744830452, new byte[] { 0 }, null);
-            udp.Client.Bind(new IPEndPoint(IPAddress.Any, port));
+            udp.Client.Bind(listen);
             return udp;
         }
     }
 
-    // The host: answers "who's hosting", treats every PC that pings it as a guest, and sends them the audio.
+    // The host: answers "who's hosting", asks its user about every PC that pings it, and sends the audio to the
+    // ones allowed. A yes holds for that PC's address until hosting stops.
     sealed class CoPlayHost : IDisposable
     {
         sealed class Guest
         {
             public string Name;
             public long LastSeen;
+            public bool Allowed, Refused;
         }
+
+        // More at once than anyone would answer: something is flooding the port.
+        const int MaxAsking = 8;
 
         static readonly long GuestTimeout = 5 * HostClock.Second;
         readonly UdpClient udp;
         readonly byte[] hereReply;
         readonly Dictionary<IPEndPoint, Guest> guests = new Dictionary<IPEndPoint, Guest>();
         readonly Timer expiry;
+        readonly bool ask;
+        readonly HashSet<IPAddress> allowed = new HashSet<IPAddress>();
         volatile bool stopped;
         long sent;
 
         // Raised on a background thread when a guest joins or leaves.
         public event Action GuestsChanged;
+        // A PC wants to play along: its name (background thread).
+        public event Action<string> Asked;
         // A guest pressed a playback button (background thread).
         public event Action<byte> Control;
 
         // Throws SocketException when the port is taken (another host on this PC).
-        public CoPlayHost(string name)
+        // ask: false lets everyone in (the test host). listen: only for the self-check, which stays inside this PC.
+        public CoPlayHost(string name, bool ask, IPEndPoint listen = null)
         {
-            udp = CoPlayWire.Open(CoPlayWire.Port);
+            this.ask = ask;
+            udp = CoPlayWire.Open(listen ?? new IPEndPoint(IPAddress.Any, CoPlayWire.Port));
             hereReply = CoPlayWire.WithName(CoPlayWire.HostHere, 0, name);
             new Thread(Receive) { IsBackground = true, Name = "CoPlay host" }.Start();
             expiry = new Timer(_ => Expire(), null, 1000, 1000);
@@ -216,8 +234,42 @@ namespace BlueAux
         {
             get
             {
-                lock (guests) return guests.Values.Select(g => g.Name).OrderBy(n => n).ToArray();
+                lock (guests) return guests.Values.Where(g => g.Allowed).Select(g => g.Name).OrderBy(n => n).ToArray();
             }
+        }
+
+        public IPEndPoint Address { get { return (IPEndPoint)udp.Client.LocalEndPoint; } }
+
+        // Who's waiting for a yes: name and address.
+        public KeyValuePair<string, IPEndPoint>[] Asking
+        {
+            get
+            {
+                lock (guests)
+                    return guests.Where(g => !g.Value.Allowed && !g.Value.Refused).OrderBy(g => g.Value.Name)
+                        .Select(g => new KeyValuePair<string, IPEndPoint>(g.Value.Name, g.Key)).ToArray();
+            }
+        }
+
+        public void Answer(IPEndPoint asking, bool allow)
+        {
+            lock (guests)
+            {
+                Guest guest;
+                if (!guests.TryGetValue(asking, out guest)) return;
+                guest.Allowed = allow;
+                guest.Refused = !allow;
+                if (allow) allowed.Add(asking.Address);
+            }
+            // A no makes the guest stop; pressing Join there asks again.
+            if (!allow) Send(CoPlayWire.Packet(CoPlayWire.Bye, 0), asking);
+            CoPlayLog.Write("host: {0} {1}", asking, allow ? "allowed" : "refused");
+            Raise();
+        }
+
+        IPEndPoint[] AllowedGuests()
+        {
+            lock (guests) return guests.Where(g => g.Value.Allowed).Select(g => g.Key).ToArray();
         }
 
         public long PacketsSent { get { return Interlocked.Read(ref sent); } }
@@ -254,7 +306,7 @@ namespace BlueAux
                         break;
                     case CoPlayWire.Control:
                         bool known;
-                        lock (guests) known = guests.ContainsKey(from);
+                        lock (guests) known = guests.ContainsKey(from) && guests[from].Allowed;
                         var control = Control;
                         if (known && p.Length >= 5 && control != null) control(p[4]);
                         break;
@@ -273,23 +325,30 @@ namespace BlueAux
 
         void Seen(IPEndPoint from, string name)
         {
-            bool joined = false;
+            bool joined = false, waiting;
             lock (guests)
             {
                 Guest guest;
                 if (!guests.TryGetValue(from, out guest))
                 {
-                    guest = new Guest();
+                    bool welcome = !ask || allowed.Contains(from.Address);
+                    if (!welcome && guests.Values.Count(g => !g.Allowed) >= MaxAsking) return;
+                    guest = new Guest { Allowed = welcome };
                     guests[from] = guest;
                     joined = true;
                 }
                 guest.Name = name.Length > 0 ? name : from.Address.ToString();
                 guest.LastSeen = HostClock.Now;
+                waiting = !guest.Allowed && !guest.Refused;
+                name = guest.Name;
             }
+            if (waiting) Send(CoPlayWire.Packet(CoPlayWire.Waiting, 0), from);
             if (joined)
             {
-                CoPlayLog.Write("host: {0} joined from {1}", name, from);
+                CoPlayLog.Write("host: {0} {1} from {2}", name, waiting ? "asks to join" : "joined", from);
                 Raise();
+                var asked = Asked;
+                if (waiting && asked != null) asked(name);
             }
         }
 
@@ -309,8 +368,7 @@ namespace BlueAux
         // Sends audio stamped with the host time of its first frame to every guest, in packets of up to 5 ms.
         public void SendAudio(long time, byte[] pcm, int offset, int frames)
         {
-            IPEndPoint[] targets;
-            lock (guests) targets = guests.Keys.ToArray();
+            IPEndPoint[] targets = AllowedGuests();
             if (targets.Length == 0) return;
             for (int done = 0; done < frames; done += CoPlayWire.MaxFrames)
             {
@@ -324,9 +382,7 @@ namespace BlueAux
 
         public void SendToGuests(byte[] p)
         {
-            IPEndPoint[] targets;
-            lock (guests) targets = guests.Keys.ToArray();
-            foreach (var target in targets) Send(p, target);
+            foreach (var target in AllowedGuests()) Send(p, target);
         }
 
         void Send(byte[] p, IPEndPoint to)
@@ -372,7 +428,7 @@ namespace BlueAux
         // Not longer: clocks drift apart, so an old answer goes stale.
         readonly long[] trips = new long[8], offsets = new long[8];
         int answers;
-        long offset, trip, lastPong, lastAudio, audioPackets;
+        long offset, trip, lastPong, lastAudio, lastWaiting, audioPackets;
         volatile bool stopped;
 
         // hostTime of the first frame, the packet, where the PCM starts in it, how many frames.
@@ -389,6 +445,7 @@ namespace BlueAux
             udp = CoPlayWire.Open(0);
             // Counts as answering for the first 4 s, so a guest that just joined doesn't say "no answer".
             lastPong = HostClock.Now;
+            lastWaiting = long.MinValue / 2;
             ping = CoPlayWire.WithName(CoPlayWire.Ping, 8, Environment.MachineName);
             new Thread(Receive) { IsBackground = true, Name = "CoPlay guest" }.Start();
             pinger = new Timer(_ => Ping(), null, 0, 500);
@@ -402,6 +459,9 @@ namespace BlueAux
         // The host answered in the last 4 s.
         public bool Answering { get { return HostClock.Now - Interlocked.Read(ref lastPong) < 4 * HostClock.Second; } }
         public bool Receiving { get { return HostClock.Now - Interlocked.Read(ref lastAudio) < 2 * HostClock.Second; } }
+
+        // The host still has to say yes (it repeats that with every ping, twice a second).
+        public bool Waiting { get { return HostClock.Now - Interlocked.Read(ref lastWaiting) < 2 * HostClock.Second; } }
 
         public long ToHost(long local) { return local + Offset; }
 
@@ -446,10 +506,14 @@ namespace BlueAux
                         long t3 = HostClock.Now, t1 = BitConverter.ToInt64(p, 4), t2 = BitConverter.ToInt64(p, 12);
                         Clock(t1, t2, t3);
                         break;
+                    case CoPlayWire.Waiting:
+                        Interlocked.Exchange(ref lastWaiting, HostClock.Now);
+                        break;
                     case CoPlayWire.Audio:
                         int bytes = p.Length - CoPlayWire.AudioHeader;
                         if (bytes <= 0 || bytes % CoPlayWire.FrameBytes != 0) break;
                         Interlocked.Exchange(ref lastAudio, HostClock.Now);
+                        Interlocked.Exchange(ref lastWaiting, long.MinValue / 2);
                         Interlocked.Increment(ref audioPackets);
                         var handler = Audio;
                         if (handler != null) handler(BitConverter.ToInt64(p, 4), p, CoPlayWire.AudioHeader, bytes / CoPlayWire.FrameBytes);
@@ -575,7 +639,7 @@ namespace BlueAux
                 CoPlayLog.Init("coplay-host.log");
                 bool phone = args.Contains("phone");
                 CoPlayLog.Write("--- debug host started, sending {0}", phone ? "the phone's audio" : "a test beep every second");
-                using (var host = new CoPlayHost(Environment.MachineName + " (test)"))
+                using (var host = new CoPlayHost(Environment.MachineName + " (test)", args.Contains("ask")))
                 using (var player = new CoPlayPlayer(t => t, !loud))
                 {
                     AudioSink send = (time, pcm, offset, frames) =>

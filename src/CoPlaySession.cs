@@ -58,6 +58,18 @@ namespace BlueAux
         public List<KeyValuePair<string, IPEndPoint>> Hosts { get; private set; }
         public string HostName { get { return guest != null ? guest.HostName : null; } }
         public string[] GuestNames { get { return host != null ? host.GuestNames : new string[0]; } }
+        // Host: PCs waiting for this one's yes (Answer).
+        public KeyValuePair<string, IPEndPoint>[] Asking { get { return host != null ? host.Asking : new KeyValuePair<string, IPEndPoint>[0]; } }
+        // Host: a PC wants to play along (UI thread).
+        public event Action<string> GuestAsked;
+        // Guest: the host hasn't said yes yet.
+        public bool WaitingForHost { get { return guest != null && guest.Waiting; } }
+
+        public void Answer(IPEndPoint asking, bool allow)
+        {
+            if (host != null) host.Answer(asking, allow);
+        }
+
         public bool HostAnswering { get { return guest != null && guest.Answering; } }
         public bool Receiving { get { return guest != null && guest.Receiving; } }
         public bool PhoneFound { get { return capture != null && capture.Running; } }
@@ -112,7 +124,7 @@ namespace BlueAux
             Stop();
             try
             {
-                host = new CoPlayHost(Environment.MachineName);
+                host = new CoPlayHost(Environment.MachineName, true);
             }
             catch (SocketException ex)
             {
@@ -122,6 +134,12 @@ namespace BlueAux
                 return;
             }
             Log.Info("CoPlay: hosting");
+            var hosting = host;
+            host.Asked += name => ui.BeginInvoke(new Action(() =>
+            {
+                var asked = GuestAsked;
+                if (host == hosting && asked != null) asked(name);
+            }));
             host.GuestsChanged += () => ui.BeginInvoke(new Action(Raise));
             host.Control += command => ui.BeginInvoke(new Action(() =>
             {
@@ -169,8 +187,9 @@ namespace BlueAux
             joined.HostLeft += () => ui.BeginInvoke(new Action(() =>
             {
                 if (guest != joined) return;
+                bool refused = joined.Waiting;
                 Stop();
-                Problem = name + " stopped hosting.";
+                Problem = refused ? name + " didn't let this PC in." : name + " stopped hosting.";
                 Raise();
             }));
             Mode = Modes.Joined;

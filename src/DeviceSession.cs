@@ -50,6 +50,9 @@ namespace BlueAux
         bool expanded;
         bool shutDown;
         int failures;
+        // Attempts in a row that failed within 4 s. A phone that's away takes 5-6 s; one that answers and refuses is
+        // quicker, and turning its Bluetooth off and on is what helps.
+        int refusals;
         string lastError;
         DateTime nextAttempt;
         DateTime nextStart;
@@ -472,6 +475,7 @@ namespace BlueAux
                 Log.Info("{0}: {1}", DisplayName, manualAttempt ? "connecting" : "looking for it nearby");
                 AudioPlaybackConnectionOpenResult result;
                 openingConnection = conn;
+                var opening = System.Diagnostics.Stopwatch.StartNew();
                 try
                 {
                     result = await conn.OpenAsync();
@@ -503,10 +507,12 @@ namespace BlueAux
                     // Windows says "a device attached to the system is not functioning" when the phone is out of range.
                     if (result.ExtendedError != null && result.ExtendedError.HResult == unchecked((int)0x8007001F))
                     {
-                        reason = "Not found nearby";
+                        reason = NotFound;
                         detail = "";
                     }
                     Log.Info("{0}: {1}{2}", DisplayName, reason.ToLowerInvariant(), detail);
+                    refusals = reason == NotFound && opening.ElapsedMilliseconds < 4000 ? refusals + 1 : 0;
+                    if (refusals == 3) Log.Info("{0} keeps refusing; turning its Bluetooth off and on usually helps", DisplayName);
                     Fail(reason);
                     // Next attempt starts from a fresh object.
                     if (!isOpen) CloseConnection();
@@ -528,11 +534,17 @@ namespace BlueAux
             }
         }
 
+        const string NotFound = "Not found nearby";
+
+        // The phone is there but keeps refusing this PC.
+        public bool KeepsRefusing { get { return refusals >= 3 && !isOpen; } }
+        public const string RefusingHint = "Turn your phone's Bluetooth off and on";
+
         static string Describe(AudioPlaybackConnectionOpenResultStatus status)
         {
             switch (status)
             {
-                case AudioPlaybackConnectionOpenResultStatus.RequestTimedOut: return "Not found nearby";
+                case AudioPlaybackConnectionOpenResultStatus.RequestTimedOut: return NotFound;
                 case AudioPlaybackConnectionOpenResultStatus.DeniedBySystem: return "Windows blocked the connection";
                 default: return "Connection failed";
             }
@@ -652,6 +664,7 @@ namespace BlueAux
             isOpen = true;
             paused = false;
             failures = 0;
+            refusals = 0;
             lastError = null;
             streamingSince = DateTime.Now;
             settings.LastConnected = DateTime.Now;
@@ -845,7 +858,8 @@ namespace BlueAux
                     text = "Disconnected";
                     break;
                 case LinkState.Waiting:
-                    if (attempting) text = "Looking for it nearby…";
+                    if (KeepsRefusing) text = RefusingHint;
+                    else if (attempting) text = "Looking for it nearby…";
                     else if (lastError != null) text = lastError + " · retrying";
                     else text = "Auto-connects when nearby";
                     break;

@@ -64,6 +64,8 @@ namespace BlueAux
         public bool CoPlayGuestControl;
         // Install new releases from GitHub by themselves (Updater).
         public bool AutoUpdate = true;
+        // A version that didn't start here and was undone (Updater.Watch); not installed by itself again.
+        public string SkippedUpdate;
         public List<DeviceSettings> Devices = new List<DeviceSettings>();
 
         public static string Folder

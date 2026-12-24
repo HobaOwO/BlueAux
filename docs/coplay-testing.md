@@ -59,6 +59,7 @@ Windows reports). It proves the timing logic; it can't see the speakers' own del
 2. **PC 1 (host):** connect the phone as usual. In the CoPlay card at the bottom of the main page, press
    **Host**. If Windows Firewall asks, tick **Private networks** and allow.
 3. **PC 2 (guest):** press **Join**. PC 1's name appears within a few seconds; press its **Join**.
+   PC 1 then asks whether to let PC 2 in; press **Allow** there.
    The card says "Playing along with PC 1"; PC 1's card lists PC 2.
 4. Play music on the phone. Both PCs play it, ~0.3 s after the phone.
 5. If one PC sounds early or late, nudge **Sync this PC** on that PC (+ = later) until they sound like one.
