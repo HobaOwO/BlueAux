@@ -63,7 +63,7 @@ The app deals with this in six ways:
    - The song is shown on the main screen while it plays, with its cover if *Album art* is on (see Design). Song names aren't written to any log.
    - Android phones don't offer this. For them, steps 1 and 4 do the work.
 3. **It listens for the volume buttons.**
-   - Before asking for anything, the app has Windows bring the LE link up and waits for it. Asking too early failed with "Unreachable" after about 40 s, and the song only showed after the retry. Right after BlueAux restarts, Windows can refuse the service as still open elsewhere ("AccessDenied" in the log) for a minute or two, until the phone's old LE link drops.
+   - Before asking for anything, the app has Windows bring the LE link up and waits for it. Asking too early failed with "Unreachable" after about 40 s, and the song only showed after the retry. If a program that had the service open is killed instead of exiting normally, Windows can refuse the service as still open ("AccessDenied" in the log) for a minute or two. A normal exit frees it at once.
    - The same media service reports the phone's volume, whatever app is playing. Someone who presses a volume button and hears nothing is listening to something, so it's playing right then, which is when a reconnect works.
    - It reconnects ("you pressed a volume button but no sound comes through" in the log) when all of these are true:
      - the volume changed more than 5 seconds after this connection started (connecting changes it by itself),
