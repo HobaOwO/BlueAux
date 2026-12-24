@@ -55,7 +55,7 @@ Windows reports). It proves the timing logic; it can't see the speakers' own del
 
 ## Trying it with 2 PCs
 
-1. Build `bin\BlueAux.exe` from this branch and put it on both PCs. Both on the **same Wi-Fi or network**.
+1. Put the same `BlueAux.exe` on both PCs and turn on **Settings → CoPlay**. Both on the **same Wi-Fi or network**.
 2. **PC 1 (host):** connect the phone as usual. In the CoPlay card at the bottom of the main page, press
    **Host**. If Windows Firewall asks, tick **Private networks** and allow.
 3. **PC 2 (guest):** press **Join**. PC 1's name appears within a few seconds; press its **Join**.

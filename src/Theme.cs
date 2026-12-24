@@ -279,8 +279,6 @@ namespace BlueAux
 
             // AccentFillColorDefault / Secondary / Tertiary, and AccentTextFillColorPrimary for links.
             d["Accent"] = Frozen(accent);
-            d["AccentHover"] = Frozen(Color.FromArgb(0xE6, accent.R, accent.G, accent.B));
-            d["AccentPressed"] = Frozen(Color.FromArgb(0xCC, accent.R, accent.G, accent.B));
             d["AccentSoft"] = Frozen(Color.FromArgb(0x59, accent.R, accent.G, accent.B));
             d["AccentText"] = Frozen(accentText);
             return d;

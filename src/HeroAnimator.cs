@@ -13,11 +13,14 @@ namespace BlueAux
     // shows a dotted ring while nothing is paired, and dancing bars while playing. When the phone names a
     // song, the cover takes the circle's place, a record slides out from behind it and spins, the song's
     // colours tint the card, and a new song's text rises into place. Animations only run while the window
-    // is visible, so the app costs nothing in the tray, and are skipped when Motion is off (then the bars
+    // is visible and not minimized, so the app costs nothing in the tray, and are skipped when Motion is off (then the bars
     // and the record stand still).
     sealed class HeroAnimator
     {
         static readonly double[] BarSeconds = { 0.46, 0.62, 0.38, 0.55, 0.42 };
+        // Frames a second for the animations that never end. At full rate, mostly for the record, the window took
+        // 11 % of a processor core while playing; at 30 it takes 4 % and looks the same.
+        const int LoopFrames = 30;
         const double SlotWidth = 64, SlotWithRecord = 90, RecordOffset = 30;
 
         readonly MainViewModel viewModel;
@@ -132,12 +135,14 @@ namespace BlueAux
                         RepeatBehavior = RepeatBehavior.Forever,
                         EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
                     };
+                    Timeline.SetDesiredFrameRate(bounce, LoopFrames);
                     ((ScaleTransform)barShapes[i].RenderTransform).BeginAnimation(ScaleTransform.ScaleYProperty, bounce);
                 }
             }
             else if (state == "Empty")
             {
                 var turn = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(24)) { RepeatBehavior = RepeatBehavior.Forever };
+                Timeline.SetDesiredFrameRate(turn, LoopFrames);
                 ((RotateTransform)emptyRing.RenderTransform).BeginAnimation(RotateTransform.AngleProperty, turn);
             }
         }
@@ -198,6 +203,7 @@ namespace BlueAux
                 return;
             }
             var turn = new DoubleAnimation(0, 360, TimeSpan.FromSeconds(3.6)) { RepeatBehavior = RepeatBehavior.Forever };
+            Timeline.SetDesiredFrameRate(turn, LoopFrames);
             rotate.BeginAnimation(RotateTransform.AngleProperty, turn);
         }
 
@@ -220,10 +226,18 @@ namespace BlueAux
         void ProgressChanged()
         {
             if (progress == null) return;
+            if (!active)
+            {
+                // Without an animation the bar shows its bound value, the position itself.
+                progress.BeginAnimation(ProgressBar.ValueProperty, null);
+                return;
+            }
             double from = progress.Value, to = viewModel.SongElapsed;
             bool playing = to > from && to - from <= 1.5;
             var animation = new DoubleAnimation(to, new Duration(Motion.Time(playing ? 1.0 : 0.25)));
-            if (!playing) animation.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
+            // It moves a pixel or two a second, so ten steps a second look steady.
+            if (playing) Timeline.SetDesiredFrameRate(animation, 10);
+            else animation.EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut };
             progress.BeginAnimation(ProgressBar.ValueProperty, animation);
         }
 
@@ -261,6 +275,11 @@ namespace BlueAux
                 BeginTime = delay,
                 RepeatBehavior = repeat
             };
+            if (forever)
+            {
+                Timeline.SetDesiredFrameRate(grow, LoopFrames);
+                Timeline.SetDesiredFrameRate(fade, LoopFrames);
+            }
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
             ring.BeginAnimation(UIElement.OpacityProperty, fade);
@@ -280,6 +299,8 @@ namespace BlueAux
                 AutoReverse = true,
                 RepeatBehavior = RepeatBehavior.Forever
             };
+            Timeline.SetDesiredFrameRate(grow, LoopFrames);
+            Timeline.SetDesiredFrameRate(fade, LoopFrames);
             scale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
             scale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
             ring.BeginAnimation(UIElement.OpacityProperty, fade);

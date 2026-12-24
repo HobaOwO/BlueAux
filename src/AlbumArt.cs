@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -27,6 +28,9 @@ namespace BlueAux
         }
 
         const int MaxCached = 40;
+        // Covers kept on disk (about 30 KB each); the ones unused longest go first.
+        const int MaxFiles = 500;
+        static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(1);
 
         readonly Dispatcher dispatcher;
         readonly Dictionary<string, Art> cache = new Dictionary<string, Art>();
@@ -41,10 +45,12 @@ namespace BlueAux
             this.dispatcher = dispatcher;
             folder = Path.Combine(AppSettings.Folder, "art");
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            Task.Run(() => Prune(folder, MaxFiles));
         }
 
         // The art for a song, or null while it's being fetched (Changed fires when it arrives) or when
-        // there is none. Call it as often as you like; a song is only ever looked up once.
+        // there is none. Call it as often as you like; a song is only looked up once, or
+        // again after a minute when the lookup itself failed (no internet).
         public Art Lookup(string title, string artist)
         {
             string key = Key(title, artist);
@@ -59,24 +65,34 @@ namespace BlueAux
         void Fetch(string key, string title, string artist)
         {
             byte[] bytes = null;
+            bool failed = false;
             string file = Path.Combine(folder, key + ".jpg");
             try
             {
-                if (File.Exists(file)) bytes = File.ReadAllBytes(file);
+                if (File.Exists(file))
+                {
+                    bytes = File.ReadAllBytes(file);
+                    File.SetLastWriteTimeUtc(file, DateTime.UtcNow);
+                }
             }
             catch
             {
             }
             if (bytes == null)
             {
-                try
+                foreach (Func<string, string, string> find in new Func<string, string, string>[] { FindOnItunes, FindOnDeezer })
                 {
-                    string url = FindOnItunes(title, artist) ?? FindOnDeezer(title, artist);
-                    if (url != null) bytes = Download(url);
-                }
-                catch (Exception ex)
-                {
-                    Log.Info("Couldn't look up album art: " + ex.Message);
+                    try
+                    {
+                        string url = find(title, artist);
+                        if (url != null) bytes = Download(url);
+                    }
+                    catch (Exception ex)
+                    {
+                        failed = true;
+                        Log.Info("Couldn't look up album art: " + ex.Message);
+                    }
+                    if (bytes != null) break;
                 }
                 if (bytes != null)
                 {
@@ -104,6 +120,12 @@ namespace BlueAux
                     Log.Info("Couldn't read album art: " + ex.Message);
                 }
             }
+            if (bytes == null && failed)
+            {
+                // Still pending until then, so the song isn't asked for again every second.
+                Task.Delay(RetryAfter).ContinueWith(t => dispatcher.BeginInvoke(new Action(() => pending.Remove(key))));
+                return;
+            }
             dispatcher.BeginInvoke(new Action(() =>
             {
                 pending.Remove(key);
@@ -117,6 +139,17 @@ namespace BlueAux
                 var handler = Changed;
                 if (handler != null) handler();
             }));
+        }
+
+        internal static void Prune(string folder, int keep)
+        {
+            try
+            {
+                foreach (var old in new DirectoryInfo(folder).GetFiles("*.jpg").OrderByDescending(f => f.LastWriteTimeUtc).Skip(keep)) old.Delete();
+            }
+            catch
+            {
+            }
         }
 
         static string Key(string title, string artist)
@@ -139,7 +172,8 @@ namespace BlueAux
             var results = root == null ? null : root["results"] as object[];
             if (results == null || results.Length == 0) return null;
             Dictionary<string, object> best = null;
-            int bestScore = -1;
+            // 0: neither the title nor the artist fits, so it's some other song (a video, a podcast): no cover beats a wrong one.
+            int bestScore = 0;
             foreach (var item in results)
             {
                 var song = item as Dictionary<string, object>;
@@ -161,7 +195,8 @@ namespace BlueAux
             string q = Uri.EscapeDataString("artist:\"" + (artist ?? "") + "\" track:\"" + title + "\"");
             var json = Get("https://api.deezer.com/search?q=" + q + "&limit=1");
             var root = new JavaScriptSerializer().DeserializeObject(json) as Dictionary<string, object>;
-            var data = root == null ? null : root["data"] as object[];
+            object found;
+            var data = root != null && root.TryGetValue("data", out found) ? found as object[] : null;
             if (data == null || data.Length == 0) return null;
             var song = data[0] as Dictionary<string, object>;
             var album = song == null ? null : song["album"] as Dictionary<string, object>;

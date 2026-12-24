@@ -38,28 +38,20 @@ namespace BlueAux
     static class CoPlayLog
     {
         static readonly object Sync = new object();
-        static string path;
+        static DiagLog log;
 
         public static void Init(string fileName)
         {
-            path = Path.Combine(AppSettings.Folder, fileName);
-            try
-            {
-                Directory.CreateDirectory(AppSettings.Folder);
-                if (File.Exists(path) && new FileInfo(path).Length > 2000000) File.Delete(path);
-            }
+            try { Directory.CreateDirectory(AppSettings.Folder); }
             catch { }
+            log = new DiagLog(Path.Combine(AppSettings.Folder, fileName), 2000000);
         }
 
         public static void Write(string format, params object[] args)
         {
-            if (path == null) return;
-            string line = DateTime.Now.ToString("HH:mm:ss.fff ") + (args.Length > 0 ? string.Format(format, args) : format) + Environment.NewLine;
-            lock (Sync)
-            {
-                try { File.AppendAllText(path, line); }
-                catch { }
-            }
+            if (log == null) return;
+            string line = DateTime.Now.ToString("HH:mm:ss.fff ") + (args.Length > 0 ? string.Format(format, args) : format);
+            lock (Sync) log.Write(line);
         }
     }
 

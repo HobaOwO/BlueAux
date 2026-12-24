@@ -173,6 +173,7 @@ namespace BlueAux
         {
             shuttingDown = true;
             timer.Stop();
+            sound.Unmute();
             activity.Dispose();
             SystemEvents.PowerModeChanged -= OnPowerModeChanged;
             activity.LockChanged -= OnLockChanged;

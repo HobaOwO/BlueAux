@@ -122,7 +122,9 @@ namespace BlueAux
                 // Only from this repository's own releases, over https.
                 if (url == null || !url.StartsWith(DownloadPrefix, StringComparison.Ordinal)) continue;
                 byte[] exe = Get(url, 120000);
-                if (!LooksLikeExe(exe)) throw new InvalidDataException("the downloaded BlueAux.exe isn't a program");
+                object digest;
+                asset.TryGetValue("digest", out digest);
+                if (!LooksLikeExe(exe) || !MatchesDigest(exe, digest as string)) throw new InvalidDataException("the downloaded BlueAux.exe is damaged");
                 File.WriteAllBytes(Download, exe);
                 return latest.ToString();
             }
@@ -132,6 +134,15 @@ namespace BlueAux
         static bool LooksLikeExe(byte[] data)
         {
             return data.Length > 100 * 1024 && data[0] == 'M' && data[1] == 'Z';
+        }
+
+        // GitHub lists each file's checksum ("sha256:<hex>"). A download cut short mustn't replace a working copy,
+        // which couldn't update itself out of that again.
+        internal static bool MatchesDigest(byte[] data, string digest)
+        {
+            if (digest == null || !digest.StartsWith("sha256:", StringComparison.Ordinal)) return true;
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return string.Equals(BitConverter.ToString(sha.ComputeHash(data)).Replace("-", ""), digest.Substring(7), StringComparison.OrdinalIgnoreCase);
         }
 
         void Apply()

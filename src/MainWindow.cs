@@ -73,11 +73,15 @@ namespace BlueAux
                 ResizeBorderThickness = SystemParameters.WindowResizeBorderThickness,
                 CornerRadius = new CornerRadius(0)
             });
-            StateChanged += (s, e) => UpdateMaximizedMargin();
+            StateChanged += (s, e) =>
+            {
+                UpdateMaximizedMargin();
+                UpdateAnimations();
+            };
 
             DataContext = viewModel;
             ReloadView();
-            IsVisibleChanged += (s, e) => hero.SetActive(IsVisible);
+            IsVisibleChanged += (s, e) => UpdateAnimations();
             pageHandler = (s, e) =>
             {
                 if (e.PropertyName == "IsSettingsOpen") Dispatcher.BeginInvoke(new Action(FitHeight), System.Windows.Threading.DispatcherPriority.Loaded);
@@ -108,7 +112,7 @@ namespace BlueAux
             Content = root;
             UpdateMaximizedMargin();
             hero = new HeroAnimator(root, viewModel);
-            hero.SetActive(IsVisible);
+            UpdateAnimations();
 
             // The title bar's buttons. Maximize is driven by Windows through the hit-test hook below.
             ((Button)root.FindName("MinButton")).Click += (s, e) => SystemCommands.MinimizeWindow(this);
@@ -142,6 +146,12 @@ namespace BlueAux
             {
                 if (e.Key == Key.Enter) adjustBox.GetBindingExpression(TextBox.TextProperty).UpdateSource();
             };
+        }
+
+        // A minimized window still counts as visible to WPF, which would keep animating it.
+        void UpdateAnimations()
+        {
+            hero.SetActive(IsVisible && WindowState != WindowState.Minimized);
         }
 
         // Maximized, Windows hangs the resize border off-screen; keep the content inside it.

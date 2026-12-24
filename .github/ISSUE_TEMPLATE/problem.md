@@ -14,4 +14,4 @@ For example: "It said connected but there was no sound after I came back to my P
 - Speakers or headphones you were using:
 
 **Logs**
-In the app, open **Settings → More options → Open log folder** and attach `activity.log` and `sound-check.log`. They only contain connection events, device names and sound levels.
+In the app, open **Settings → More → Open logs** and attach `activity.log` and `sound-check.log`. They only contain connection events, device names and sound levels.

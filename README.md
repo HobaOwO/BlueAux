@@ -66,7 +66,7 @@ Yes, with **CoPlay**. Turn on **Settings → CoPlay** on every PC (all on the sa
 BlueAux looks for a new version a minute after it starts and then every hour, and installs it once nothing has played for 2 minutes. To update right away: **Settings → More → Check for updates**. (From 1.5 or older, download the new version once by hand.)
 
 **Which speakers does it use?**
-Windows' default output. Switch it from the speaker icon in the taskbar, or **Settings → More → Sound settings** in the app.
+Windows' default output. Switch it from the speaker icon in the taskbar, or **Settings → More → Sound** in the app.
 
 **Can I change the volume from my phone?** Yes, the phone's volume and the PC's both work.
 
@@ -76,7 +76,7 @@ Windows' default output. Switch it from the speaker icon in the taskbar, or **Se
 
 **How do I quit or uninstall it?** Right-click the tray icon and choose **Exit**. To uninstall, turn off **Start with Windows**, delete `BlueAux.exe` and the folder `%AppData%\BlueAux`.
 
-**Where are the logs?** **Settings → More → Open log folder**. `activity.log` lists connections; `sound-check.log` shows what the sound watcher saw. Attach both when reporting a problem; song names are never written to them.
+**Where are the logs?** **Settings → More → Open logs**. `activity.log` lists connections; `sound-check.log` shows what the sound watcher saw. Attach both when reporting a problem; song names are never written to them.
 
 ## For developers
 

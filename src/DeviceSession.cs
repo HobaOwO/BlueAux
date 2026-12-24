@@ -122,9 +122,7 @@ namespace BlueAux
         public ICommand ExpandCommand { get; private set; }
 
         public string DeviceId { get { return deviceId; } }
-        public DateTime NextAttempt { get { return nextAttempt; } }
         public bool IsAttempting { get { return attempting; } }
-        public bool IsOpen { get { return isOpen; } }
         public DateTime LastConnected { get { return settings.LastConnected; } }
 
         // Can stand by for the phone to connect by itself (the user hasn't hidden or disconnected it).
@@ -135,7 +133,6 @@ namespace BlueAux
         public string StatusText { get { return statusText; } }
         // The status worth a line under the name: "Not connected" says nothing the Connect button doesn't.
         public string ShortStatus { get { return state == LinkState.Idle && statusText == "Not connected" ? "" : statusText; } }
-        public DateTime? StreamingSince { get { return streamingSince; } }
         public bool ShowConnect { get { return state == LinkState.Idle || state == LinkState.Waiting || state == LinkState.Paused; } }
         public bool ShowConnecting { get { return state == LinkState.Connecting; } }
         public bool ShowDisconnect { get { return state == LinkState.Streaming; } }
@@ -178,7 +175,7 @@ namespace BlueAux
             }
         }
 
-        // The phone's own name, which Windows also uses (e.g. "Microphone (OwO A2DP SNK)"), not a nickname.
+        // The phone's own name, which Windows also uses (e.g. "Microphone (My iPhone A2DP SNK)"), not a nickname.
         public string DeviceName
         {
             get { return string.IsNullOrWhiteSpace(bluetoothName) ? interfaceName : bluetoothName; }
@@ -194,17 +191,6 @@ namespace BlueAux
                 settings.Nickname = name.Length == 0 || name == original ? null : name;
                 engine.SaveSettings();
                 RaiseNames();
-            }
-        }
-
-        public string AddressText
-        {
-            get
-            {
-                if (address == null || address.Length != 12) return "";
-                var parts = new string[6];
-                for (int i = 0; i < 6; i++) parts[i] = address.Substring(i * 2, 2);
-                return "Bluetooth address " + string.Join(":", parts).ToUpperInvariant();
             }
         }
 

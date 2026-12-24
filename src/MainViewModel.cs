@@ -233,7 +233,6 @@ namespace BlueAux
             set { settings.MonoTrayIcon = value; settings.Save(); Raise(); engine.NotifyChanged(); }
         }
 
-        public string AppName { get { return AppInfo.Name; } }
         public string AboutText { get { return AppInfo.Name + " " + AppInfo.Version; } }
 
         public ListCollectionView Devices { get { return devices; } }
@@ -698,7 +697,7 @@ namespace BlueAux
         }
     }
 
-    // A theme in the Settings swatch row.
+    // A PC hosting CoPlay that this one can join.
     public sealed class CoPlayHostOption
     {
         public CoPlayHostOption(string name, ICommand join)
@@ -711,6 +710,7 @@ namespace BlueAux
         public ICommand JoinCommand { get; private set; }
     }
 
+    // A theme in the Settings swatch row.
     public sealed class ThemeOption : ObservableObject
     {
         readonly string name;

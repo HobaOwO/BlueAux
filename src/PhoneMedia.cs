@@ -43,6 +43,8 @@ namespace BlueAux
         bool ready;
         BluetoothLEDevice device;
         GattDeviceService service;
+        // Keeps the LE link up while we read from it.
+        GattSession link;
         GattCharacteristic remote;
         // Where the song was (s) when the phone last said, how fast it moves (0 paused, 1 playing), and its length.
         double elapsed, rate, duration;
@@ -56,8 +58,6 @@ namespace BlueAux
         string noPairingFor;
         DateTime noPairingUntil;
         string loggedFor;
-        string pairingFor;
-        ulong pairingAddress;
         PhonePlayback playback;
         DateTime playbackChangedAt = DateTime.MinValue;
         string app;
@@ -86,12 +86,6 @@ namespace BlueAux
         public DateTime VolumeChangedAt(DeviceSession phone)
         {
             return ready && phone != null && phone == session ? volumeChangedAt : DateTime.MinValue;
-        }
-
-        // The phone's Bluetooth LE address, once we've found its LE pairing (0 if none / not yet).
-        public ulong LeAddressOf(DeviceSession phone)
-        {
-            return phone != null && phone.DeviceId == pairingFor ? pairingAddress : 0;
         }
 
         public PhonePlayback PlaybackOf(DeviceSession phone)
@@ -177,6 +171,7 @@ namespace BlueAux
             string step = "finding its Bluetooth LE pairing";
             BluetoothLEDevice dev = null;
             GattDeviceService svc = null;
+            GattSession ses = null;
             try
             {
                 if (noPairingFor == target.DeviceId && now < noPairingUntil)
@@ -207,20 +202,22 @@ namespace BlueAux
                     return;
                 }
                 target.CanSetUpSongs = false;
-                pairingFor = target.DeviceId;
-                pairingAddress = address;
 
                 step = "connecting over Bluetooth LE";
                 dev = await Within(BluetoothLEDevice.FromBluetoothAddressAsync(address), 20);
                 if (gen != generation) return;
                 if (dev == null) throw new Exception("Windows doesn't know it");
+                // Have Windows bring the link up, and wait for it, before asking for anything: asking on a link
+                // that isn't up yet ran into "Unreachable" after 40 s, and only the retry worked.
+                ses = await Within(GattSession.FromDeviceIdAsync(dev.BluetoothDeviceId), 20);
+                ses.MaintainConnection = true;
+                for (int i = 0; i < 40 && gen == generation && ses.SessionStatus != GattSessionStatus.Active; i++) await Task.Delay(500);
+                if (gen != generation) return;
 
                 step = "finding its media service";
                 svc = await FindService(dev, gen);
                 if (gen != generation) return;
                 if (svc == null) throw new Exception("the phone didn't offer it");
-                try { svc.Session.MaintainConnection = true; }
-                catch { }
 
                 step = "subscribing";
                 var commands = await Characteristic(svc, RemoteCommandId);
@@ -249,8 +246,8 @@ namespace BlueAux
                 await ReadCurrent(svc, gen);
                 if (gen != generation) return;
 
-                var link = dev;
-                link.ConnectionStatusChanged += (d, o) =>
+                var opened = dev;
+                opened.ConnectionStatusChanged += (d, o) =>
                 {
                     BluetoothConnectionStatus status;
                     try { status = d.ConnectionStatus; }
@@ -259,8 +256,10 @@ namespace BlueAux
                 };
                 device = dev;
                 service = svc;
+                link = ses;
                 dev = null;
                 svc = null;
+                ses = null;
                 ready = true;
                 failures = 0;
                 if (loggedFor != target.DeviceId)
@@ -268,9 +267,9 @@ namespace BlueAux
                     loggedFor = target.DeviceId;
                     Log.Info("{0}: can see when it plays or pauses", target.DisplayName);
                 }
-                Note(target.DisplayName + ": reading what's playing over Bluetooth LE");
+                Note(target.DisplayName + ": reading what's playing over Bluetooth LE (took " + (int)(DateTime.UtcNow - now).TotalSeconds + " s)");
                 Raise();
-                if (link.ConnectionStatus != BluetoothConnectionStatus.Connected) OnLinkChanged(link.ConnectionStatus);
+                if (opened.ConnectionStatus != BluetoothConnectionStatus.Connected) OnLinkChanged(opened.ConnectionStatus);
             }
             catch (Exception ex)
             {
@@ -282,7 +281,7 @@ namespace BlueAux
             }
             finally
             {
-                Dispose(svc, dev);
+                Dispose(svc, dev, ses);
                 if (gen == generation) opening = false;
             }
         }
@@ -373,9 +372,11 @@ namespace BlueAux
             supported = null;
             var svc = service;
             var dev = device;
+            var ses = link;
             service = null;
             device = null;
-            Dispose(svc, dev);
+            link = null;
+            Dispose(svc, dev, ses);
             playback = PhonePlayback.Unknown;
             app = title = artist = shownTitle = shownArtist = null;
             elapsed = rate = duration = 0;
@@ -385,17 +386,20 @@ namespace BlueAux
             if (hadInfo) Raise();
         }
 
-        static void Dispose(GattDeviceService svc, BluetoothLEDevice dev)
+        static void Dispose(GattDeviceService svc, BluetoothLEDevice dev, GattSession ses)
         {
             if (svc != null)
             {
+                try { svc.Dispose(); }
+                catch { }
+            }
+            if (ses != null)
+            {
                 try
                 {
-                    svc.Session.MaintainConnection = false;
-                    svc.Session.Dispose();
+                    ses.MaintainConnection = false;
+                    ses.Dispose();
                 }
-                catch { }
-                try { svc.Dispose(); }
                 catch { }
             }
             if (dev != null)
@@ -485,7 +489,7 @@ namespace BlueAux
                     var result = await Within(dev.GetGattServicesForUuidAsync(MediaService, mode), 30);
                     if (result.Status == GattCommunicationStatus.Success && result.Services.Count > 0)
                     {
-                        for (int i = 1; i < result.Services.Count; i++) Dispose(result.Services[i], null);
+                        for (int i = 1; i < result.Services.Count; i++) Dispose(result.Services[i], null, null);
                         return result.Services[0];
                     }
                 }

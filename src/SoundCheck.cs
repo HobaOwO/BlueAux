@@ -28,7 +28,7 @@ namespace BlueAux
         public bool SpeakerMuted;
         public bool OnDefaultSpeakers;
         public string Speakers;
-        // Windows' name for the stream that was read, e.g. "Microphone (OwO A2DP SNK)".
+        // Windows' name for the stream that was read, e.g. "Microphone (My iPhone A2DP SNK)".
         public string StreamName;
 
         // The phone is coming through but the PC's own volume makes it silent.
@@ -692,8 +692,11 @@ namespace BlueAux
         {
             wokeAt = DateTime.UtcNow;
         }
-        // 0 nothing yet, 1 muted the stream (unmute next tick), 2 done for this connection.
-        int nudgeStage;
+        // The mute-and-unmute was done (or tried) for this connection.
+        bool nudged;
+        // The stream it muted. Windows remembers a mute, so it's undone on the next tick whatever happened to
+        // the connection meanwhile, and on exit.
+        string mutedStream;
         bool flowed;
         bool playCheckDone;
         DateTime volumeHandled = DateTime.MinValue;
@@ -723,9 +726,6 @@ namespace BlueAux
         // The phone is connected but this PC's volume is muted or at zero.
         public bool PcSilenced { get { return pcSilenced; } }
 
-        // Sound has come through at least once since this connection started.
-        public bool HeardSound { get { return heardSound; } }
-
         public void Init(string folder)
         {
             diag = new DiagLog(Path.Combine(folder, "sound-check.log"));
@@ -736,9 +736,18 @@ namespace BlueAux
             Diag(DateTime.UtcNow, text);
         }
 
+        public void Unmute()
+        {
+            if (mutedStream == null) return;
+            SoundCheck.SetStreamMute(mutedStream, false);
+            mutedStream = null;
+            Note("unmuted it again");
+        }
+
         // Returns true when the phone is audibly playing through the PC.
         public bool Tick(DeviceSession active, PhoneMedia media, DateTime now)
         {
+            Unmute();
             if (active == null)
             {
                 if (watched != null)
@@ -772,7 +781,7 @@ namespace BlueAux
                 settlePending = !active.IsRebuilt;
                 bool stale = staleWhileAway && active == lostSession;
                 staleWhileAway = stale;
-                nudgeStage = 0;
+                nudged = false;
                 DateTime lostTime;
                 bool longAway = !lostTimes.TryGetValue(active, out lostTime) || now - lostTime > LongAway;
                 blindSettle = dialed && (longAway || now - wokeAt < AfterWake);
@@ -886,16 +895,11 @@ namespace BlueAux
             // it, and another reconnect would land on it again. Mute and unmute the stream instead, once per
             // connection, a second apart. In testing (iPhone 17 paused, Bluetooth off and on) the sound came
             // within seconds of this every time, where a reconnect alone had stayed silent.
-            if (nudgeStage == 1)
+            if (!nudged && active.IsRebuilt && !flowed && samples >= 3 && levels.StreamState == 1 && !levels.StreamMuted)
             {
-                nudgeStage = 2;
-                SoundCheck.SetStreamMute(levels.StreamId, false);
-                Diag(now, active.DisplayName + ": unmuted it again");
-            }
-            else if (nudgeStage == 0 && active.IsRebuilt && !flowed && samples >= 3 && levels.StreamState == 1 && !levels.StreamMuted)
-            {
-                nudgeStage = SoundCheck.SetStreamMute(levels.StreamId, true) ? 1 : 2;
-                Diag(now, active.DisplayName + (nudgeStage == 1 ? ": still on an active, empty stream after the reconnect; muting it for a second"
+                nudged = true;
+                if (SoundCheck.SetStreamMute(levels.StreamId, true)) mutedStream = levels.StreamId;
+                Diag(now, active.DisplayName + (mutedStream != null ? ": still on an active, empty stream after the reconnect; muting it for a second"
                     : ": still on an active, empty stream after the reconnect, and couldn't mute it"));
             }
 
@@ -1131,15 +1135,16 @@ namespace BlueAux
         }
     }
 
-    // A small log that starts over (keeping one old copy) when it reaches 256 KB.
+    // A small log that starts over (keeping one old copy) when it reaches its limit.
     sealed class DiagLog
     {
-        const long MaxBytes = 256 * 1024;
         readonly string path;
+        readonly long maxBytes;
 
-        public DiagLog(string path)
+        public DiagLog(string path, long maxBytes = 256 * 1024)
         {
             this.path = path;
+            this.maxBytes = maxBytes;
         }
 
         public void Write(string line)
@@ -1147,7 +1152,7 @@ namespace BlueAux
             try
             {
                 var info = new FileInfo(path);
-                if (info.Exists && info.Length > MaxBytes)
+                if (info.Exists && info.Length > maxBytes)
                 {
                     string old = path + ".old";
                     if (File.Exists(old)) File.Delete(old);
